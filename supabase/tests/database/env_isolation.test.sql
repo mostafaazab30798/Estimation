@@ -20,7 +20,7 @@ insert into public.game_rooms (
   'cccccccc-cccc-cccc-cccc-000000000003'::uuid,
   'ENVISO',
   tests.get_supabase_uid('ei_alice'),
-  'playing',
+  'waiting',
   4,
   '127.0.0.1',
   7890,
@@ -36,6 +36,10 @@ values (
   true
 )
 on conflict (room_id, player_id) do nothing;
+
+update public.game_rooms
+set status = 'playing'
+where id = 'cccccccc-cccc-cccc-cccc-000000000003'::uuid;
 
 insert into public.player_private_hands (room_id, player_id, hand_cards)
 values (

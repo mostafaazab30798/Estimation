@@ -16,7 +16,7 @@ values (
   'cccccccc-cccc-cccc-cccc-000000000099'::uuid,
   'NN0099',
   tests.get_supabase_uid('nn_alice'),
-  'playing',
+  'waiting',
   2,
   '127.0.0.1',
   7892,
@@ -47,6 +47,10 @@ values
   ('cccccccc-cccc-cccc-cccc-000000000099'::uuid, tests.get_supabase_uid('nn_alice'), 'Alice', true),
   ('cccccccc-cccc-cccc-cccc-000000000099'::uuid, tests.get_supabase_uid('nn_bob'), 'Bob', false)
 on conflict (room_id, player_id) do nothing;
+
+update public.game_rooms
+set status = 'playing'
+where id = 'cccccccc-cccc-cccc-cccc-000000000099'::uuid;
 
 -- Bob cannot play when Alice's turn (index 0)
 select throws_ok(

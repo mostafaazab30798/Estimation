@@ -20,7 +20,7 @@ values (
   'bbbbbbbb-bbbb-bbbb-bbbb-000000000001'::uuid,
   'ACT001',
   tests.get_supabase_uid('act_alice'),
-  'playing',
+  'waiting',
   4,
   '127.0.0.1',
   7891,
@@ -76,6 +76,10 @@ values
   ('bbbbbbbb-bbbb-bbbb-bbbb-000000000001'::uuid, tests.get_supabase_uid('act_alice'), 'Alice', true),
   ('bbbbbbbb-bbbb-bbbb-bbbb-000000000001'::uuid, tests.get_supabase_uid('act_bob'), 'Bob', false)
 on conflict (room_id, player_id) do nothing;
+
+update public.game_rooms
+set status = 'playing'
+where id = 'bbbbbbbb-bbbb-bbbb-bbbb-000000000001'::uuid;
 
 -- ─── Auth binding: outsider rejected ────────────────────────────────────────
 

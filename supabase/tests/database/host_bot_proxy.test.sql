@@ -199,7 +199,7 @@ insert into public.game_rooms (
   'dddddddd-dddd-dddd-dddd-000000000004'::uuid,
   'BOT030',
   tests.get_supabase_uid('bot_host'),
-  'playing',
+  'waiting',
   4,
   '127.0.0.1',
   7890,
@@ -227,6 +227,10 @@ insert into public.room_players (
   false,
   timezone('utc', now()) - interval '31 seconds'
 );
+
+update public.game_rooms
+set status = 'playing'
+where id = 'dddddddd-dddd-dddd-dddd-000000000004'::uuid;
 
 select is(
   (public.process_room_absences('dddddddd-dddd-dddd-dddd-000000000004'::uuid)

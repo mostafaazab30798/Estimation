@@ -16,7 +16,7 @@ insert into public.game_rooms (
   'bbbbbbbb-bbbb-bbbb-bbbb-000000000002'::uuid,
   'HCONF1',
   tests.get_supabase_uid('hc_alice'),
-  'playing',
+  'waiting',
   4,
   '127.0.0.1',
   7890,
@@ -29,6 +29,10 @@ values
   ('bbbbbbbb-bbbb-bbbb-bbbb-000000000002'::uuid, tests.get_supabase_uid('hc_alice'), 'Alice', true),
   ('bbbbbbbb-bbbb-bbbb-bbbb-000000000002'::uuid, tests.get_supabase_uid('hc_bob'), 'Bob', false)
 on conflict (room_id, player_id) do nothing;
+
+update public.game_rooms
+set status = 'playing'
+where id = 'bbbbbbbb-bbbb-bbbb-bbbb-000000000002'::uuid;
 
 -- Direct write with a real opponent ace — trigger must mask before persist.
 update public.game_rooms
