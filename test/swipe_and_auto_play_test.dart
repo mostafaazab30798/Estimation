@@ -43,7 +43,8 @@ void main() {
       );
     });
 
-    testWidgets('Swiping card upward plays the card immediately', (tester) async {
+    testWidgets('Swiping card upward plays the card immediately',
+        (tester) async {
       PlayingCard? playedCard;
 
       await tester.pumpWidget(
@@ -104,8 +105,63 @@ void main() {
     });
   });
 
+  testWidgets('rotated hand edge cards stay inside a narrow phone screen',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final hand = [
+      for (final rank in Rank.values) PlayingCard(suit: Suit.spade, rank: rank),
+    ];
+    final me = Player(
+      id: 'me',
+      name: 'Player 1',
+      seatIndex: 0,
+      hand: hand,
+    );
+    final state = GameState(
+      phase: GamePhase.trickTaking,
+      currentPlayerSeatIndex: 0,
+      players: [
+        me,
+        Player(id: 'p2', name: 'Bot 1', seatIndex: 1),
+        Player(id: 'p3', name: 'Bot 2', seatIndex: 2),
+        Player(id: 'p4', name: 'Bot 3', seatIndex: 3),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: PlayerHand(
+              hand: hand,
+              isMyTurn: true,
+              state: state,
+              me: me,
+              onPlayCard: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final renderedCards = find.byType(PlayingCardWidget);
+    expect(renderedCards, findsNWidgets(13));
+    for (var index = 0; index < 13; index++) {
+      final rect = tester.getRect(renderedCards.at(index));
+      expect(rect.left, greaterThanOrEqualTo(0), reason: 'card $index left');
+      expect(rect.right, lessThanOrEqualTo(320), reason: 'card $index right');
+    }
+  });
+
   group('Auto-Play Legal Move Rules Tests', () {
-    test('When player has only 1 card left in hand, exactly 1 legal move exists', () {
+    test(
+        'When player has only 1 card left in hand, exactly 1 legal move exists',
+        () {
       final me = Player(
         id: 'me',
         name: 'Player',
@@ -117,17 +173,22 @@ void main() {
         phase: GamePhase.trickTaking,
         currentPlayerSeatIndex: 0,
         currentTrick: [
-          TrickCard(playerId: 'p2', card: PlayingCard(suit: Suit.diamond, rank: Rank.king)),
+          TrickCard(
+              playerId: 'p2',
+              card: PlayingCard(suit: Suit.diamond, rank: Rank.king)),
         ],
         players: [me, Player(id: 'p2', name: 'Bot 1', seatIndex: 1)],
       );
 
-      final legalMoves = me.hand.where((c) => GameEngine.canPlayCard(state, me, c)).toList();
+      final legalMoves =
+          me.hand.where((c) => GameEngine.canPlayCard(state, me, c)).toList();
       expect(legalMoves.length, equals(1));
       expect(legalMoves.first, equals(me.hand.first));
     });
 
-    test('When led suit matches only 1 card in hand, forced follow-suit yields exactly 1 legal move', () {
+    test(
+        'When led suit matches only 1 card in hand, forced follow-suit yields exactly 1 legal move',
+        () {
       final me = Player(
         id: 'me',
         name: 'Player',
@@ -144,19 +205,25 @@ void main() {
         phase: GamePhase.trickTaking,
         currentPlayerSeatIndex: 0,
         currentTrick: [
-          TrickCard(playerId: 'p2', card: PlayingCard(suit: Suit.heart, rank: Rank.jack)), // Heart led
+          TrickCard(
+              playerId: 'p2',
+              card:
+                  PlayingCard(suit: Suit.heart, rank: Rank.jack)), // Heart led
         ],
         players: [me, Player(id: 'p2', name: 'Bot 1', seatIndex: 1)],
       );
 
-      final legalMoves = me.hand.where((c) => GameEngine.canPlayCard(state, me, c)).toList();
+      final legalMoves =
+          me.hand.where((c) => GameEngine.canPlayCard(state, me, c)).toList();
       // Must follow suit with the 8 of hearts: exactly 1 legal move!
       expect(legalMoves.length, equals(1));
       expect(legalMoves.first.suit, equals(Suit.heart));
       expect(legalMoves.first.rank, equals(Rank.eight));
     });
 
-    test('When player has multiple cards of led suit, they have multiple choices (no auto-play)', () {
+    test(
+        'When player has multiple cards of led suit, they have multiple choices (no auto-play)',
+        () {
       final me = Player(
         id: 'me',
         name: 'Player',
@@ -172,12 +239,15 @@ void main() {
         phase: GamePhase.trickTaking,
         currentPlayerSeatIndex: 0,
         currentTrick: [
-          TrickCard(playerId: 'p2', card: PlayingCard(suit: Suit.heart, rank: Rank.jack)),
+          TrickCard(
+              playerId: 'p2',
+              card: PlayingCard(suit: Suit.heart, rank: Rank.jack)),
         ],
         players: [me, Player(id: 'p2', name: 'Bot 1', seatIndex: 1)],
       );
 
-      final legalMoves = me.hand.where((c) => GameEngine.canPlayCard(state, me, c)).toList();
+      final legalMoves =
+          me.hand.where((c) => GameEngine.canPlayCard(state, me, c)).toList();
       expect(legalMoves.length, equals(2));
     });
   });

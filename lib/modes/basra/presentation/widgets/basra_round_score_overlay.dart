@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:estimation/core/icons/app_icons.dart';
@@ -33,8 +35,9 @@ class _BasraRoundScoreOverlayState extends State<BasraRoundScoreOverlay>
   late final Animation<double> _fade;
   late final Animation<double> _scale;
   late final RoundAdvanceTimer _advanceTimer;
-  int _secondsRemaining = _autoAdvanceDelay.inSeconds;
-  double _advanceProgress = 0;
+  final ValueNotifier<({int seconds, double progress})> _countdown =
+      ValueNotifier((seconds: _autoAdvanceDelay.inSeconds, progress: 0.0));
+  Timer? _backupAdvanceTimer;
   bool _advanceTriggered = false;
 
   @override
@@ -52,10 +55,11 @@ class _BasraRoundScoreOverlayState extends State<BasraRoundScoreOverlay>
       duration: _autoAdvanceDelay,
       onTick: (seconds) {
         if (!mounted) return;
-        setState(() {
-          _secondsRemaining = seconds;
-          _advanceProgress = _advanceTimer.progress;
-        });
+        final next = (seconds: seconds, progress: _advanceTimer.progress);
+        if (next.seconds != _countdown.value.seconds ||
+            (next.progress - _countdown.value.progress).abs() > 0.02) {
+          _countdown.value = next;
+        }
       },
       onComplete: _handleAutoAdvance,
     );
@@ -70,6 +74,10 @@ class _BasraRoundScoreOverlayState extends State<BasraRoundScoreOverlay>
     _advanceTriggered = true;
     if (widget.isHost) {
       widget.onNextRound();
+    } else {
+      _backupAdvanceTimer = Timer(const Duration(milliseconds: 1500), () {
+        if (mounted) widget.onNextRound();
+      });
     }
   }
 
@@ -83,6 +91,8 @@ class _BasraRoundScoreOverlayState extends State<BasraRoundScoreOverlay>
   @override
   void dispose() {
     _advanceTimer.cancel();
+    _backupAdvanceTimer?.cancel();
+    _countdown.dispose();
     _entrance.dispose();
     super.dispose();
   }
@@ -301,31 +311,39 @@ class _BasraRoundScoreOverlayState extends State<BasraRoundScoreOverlay>
             ),
           ),
         const SizedBox(height: 10),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(999),
-          child: LinearProgressIndicator(
-            value: _advanceProgress.clamp(0.0, 1.0),
-            minHeight: 4,
-            backgroundColor: Colors.white.withValues(alpha: 0.08),
-            valueColor: AlwaysStoppedAnimation<Color>(
-              AppTheme.gold.withValues(alpha: 0.85),
-            ),
+        ValueListenableBuilder<({int seconds, double progress})>(
+          valueListenable: _countdown,
+          builder: (context, value, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: value.progress.clamp(0.0, 1.0),
+                  minHeight: 4,
+                  backgroundColor: Colors.white.withValues(alpha: 0.08),
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    AppTheme.gold.withValues(alpha: 0.85),
+                  ),
+                ),
+              ),
+              if (value.seconds > 0) ...[
+                const SizedBox(height: 6),
+                Text(
+                  widget.isHost
+                      ? 'تبدأ الجولة التالية تلقائياً خلال ${value.seconds} ث'
+                      : 'يبدأ المضيف الجولة التالية خلال ${value.seconds} ث',
+                  textAlign: TextAlign.center,
+                  style: AppFonts.cooper(
+                    color: AppTheme.steelBlue,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
-        if (_secondsRemaining > 0) ...[
-          const SizedBox(height: 6),
-          Text(
-            widget.isHost
-                ? 'تبدأ الجولة التالية تلقائياً خلال $_secondsRemaining ث'
-                : 'يبدأ المضيف الجولة التالية خلال $_secondsRemaining ث',
-            textAlign: TextAlign.center,
-            style: AppFonts.cooper(
-              color: AppTheme.steelBlue,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
       ],
     );
   }

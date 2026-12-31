@@ -191,6 +191,19 @@ class GameLayoutMetrics {
     return isPortrait ? 64.0 : 280.0;
   }
 
+  /// Empty space reserved around the visible hand fan. The outside cards are
+  /// rotated, so their top corners extend beyond the fan's nominal width.
+  double get handEdgePadding {
+    switch (screenSize) {
+      case GameScreenSize.phone:
+        return 16.0;
+      case GameScreenSize.tablet:
+        return 20.0;
+      case GameScreenSize.largeTablet:
+        return 24.0;
+    }
+  }
+
   double get handMaxWidthFraction {
     if (screenSize == GameScreenSize.phone) {
       return isPortrait ? 0.97 : 0.80;

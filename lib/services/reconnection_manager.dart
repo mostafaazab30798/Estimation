@@ -44,9 +44,9 @@ class ReconnectionManager extends ChangeNotifier with WidgetsBindingObserver {
   Timer? _heartbeatTimer;
   bool _heartbeatInFlight = false;
 
-  // Check frequently enough that the server's 30-second bot threshold does
-  // not drift toward the old 45–60 second observed takeover time.
-  static const _heartbeatInterval = Duration(seconds: 5);
+  // 10s matches the server's 10s heartbeat write-throttle while reliably
+  // catching the 30-second bot takeover threshold within 3 ticks.
+  static const _heartbeatInterval = Duration(seconds: 10);
 
   ReconnectionManager(this._gameProvider);
 
@@ -114,6 +114,7 @@ class ReconnectionManager extends ChangeNotifier with WidgetsBindingObserver {
       if (heartbeat.botTakeoverStarted) {
         await _gameProvider.advanceServerBotsAfterTakeover();
       }
+      await _gameProvider.refreshAuthoritativeState();
     } catch (e) {
       final errorStr = e.toString();
       if (!errorStr.contains('SocketException') &&
@@ -249,7 +250,7 @@ class ReconnectionManager extends ChangeNotifier with WidgetsBindingObserver {
         playerName: player.playerName,
         isHost: room.hostId == player.playerId,
       );
-      return _attemptRecovery();
+      return await _attemptRecovery();
     } catch (error) {
       debugPrint('[Reconnection] Could not prepare server recovery: $error');
       return ReconnectionState.failed;

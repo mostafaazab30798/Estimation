@@ -91,6 +91,7 @@ $$;
 create or replace function tests.authenticate_as(identifier text)
 returns void
 language plpgsql
+set search_path = public, auth
 as $$
 declare
   user_data json;
@@ -123,6 +124,7 @@ $$;
 create or replace function tests.authenticate_as_service_role()
 returns void
 language plpgsql
+set search_path = public, auth
 as $$
 begin
   perform set_config('role', 'service_role', true);
@@ -137,6 +139,7 @@ $$;
 create or replace function tests.clear_authentication()
 returns void
 language sql
+set search_path = public, auth
 as $$
   select set_config('role', 'anon', true);
   select set_config('request.jwt.claims', null, true);

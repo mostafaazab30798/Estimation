@@ -12,6 +12,8 @@ class NinetyNineGameClient {
   RealtimeChannel? _channel;
 
   void Function(NinetyNineGameState)? onStateUpdate;
+  void Function(NinetyNineGameState state, int? actionSeq)?
+      onAuthoritativeStateUpdate;
   final void Function(String) onError;
   final void Function(Map<String, dynamic> reactionData)? onReaction;
 
@@ -20,6 +22,7 @@ class NinetyNineGameClient {
 
   NinetyNineGameClient({
     this.onStateUpdate,
+    this.onAuthoritativeStateUpdate,
     required this.onError,
     this.onReaction,
   });
@@ -91,7 +94,8 @@ class NinetyNineGameClient {
           sendAction(ActionType.requestStateSync);
           debugPrint('[99Client] Subscribed, sent joinRequest & requestStateSync');
         } else if (status == RealtimeSubscribeStatus.closed) {
-          onError('انقطع الاتصال بالمضيف');
+          debugPrint(
+              '[99Client] Channel closed — waiting for Supabase auto-reconnect');
         } else if (status == RealtimeSubscribeStatus.channelError) {
           // Supabase Realtime auto-reconnects on channelError — do not treat as fatal
           debugPrint('[99Client] Channel error (will auto-retry): $error');
@@ -113,8 +117,13 @@ class NinetyNineGameClient {
 
       if (!json.containsKey('players') || json['players'] == null) return;
 
+      final actionSeq = (json['actionSeq'] as num?)?.toInt();
       final state = NinetyNineGameState.fromJson(json);
-      onStateUpdate?.call(state);
+      if (onAuthoritativeStateUpdate != null) {
+        onAuthoritativeStateUpdate!(state, actionSeq);
+      } else {
+        onStateUpdate?.call(state);
+      }
     } catch (e, st) {
       debugPrint('[99Client] State parse error: $e\n$st');
     }

@@ -20,7 +20,7 @@ export function authorityContext(authority: LoadedAuthority) {
     hostId: authority.hostId,
     actionSeq: authority.actionSeq,
     maxPlayers: authority.maxPlayers,
-    state: authority.state as GameState,
+    state: authority.state as unknown as GameState,
   };
 }
 
@@ -40,7 +40,9 @@ export function reclaimActingHumanSeat(
   player.isBot = false;
   const botIds = authority.state.botPlayerIds;
   if (Array.isArray(botIds)) {
-    authority.state.botPlayerIds = botIds.filter((id) => String(id) !== playerId);
+    authority.state.botPlayerIds = botIds.filter((id) =>
+      String(id) !== playerId
+    );
   }
 }
 
@@ -56,14 +58,24 @@ export async function loadAuthorityState(
 
   const row = data as Record<string, unknown>;
   const rawState = row.state;
-  const state = (rawState && typeof rawState === "object" && !Array.isArray(rawState)
-    ? rawState
-    : {}) as Record<string, unknown>;
+  const state =
+    (rawState && typeof rawState === "object" && !Array.isArray(rawState)
+      ? rawState
+      : {}) as Record<string, unknown>;
 
   const totalRoundsRaw = row.totalRounds;
   const totalRounds = totalRoundsRaw == null
     ? undefined
     : Number(totalRoundsRaw);
+  if (
+    typeof totalRounds === "number" &&
+    Number.isFinite(totalRounds) &&
+    totalRounds > 0
+  ) {
+    // The queue choice is authoritative. A stale lobby snapshot must never
+    // silently turn a Mini (10) match back into the default 18 rounds.
+    state.totalRounds = totalRounds;
+  }
 
   return {
     roomId: String(row.roomId),

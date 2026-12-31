@@ -36,33 +36,26 @@ class TrickProgressIndicator extends StatefulWidget {
 }
 
 class _TrickProgressIndicatorState extends State<TrickProgressIndicator>
-    with TickerProviderStateMixin {
-  // One controller per segment — only the newly-filled one bounces.
+    with SingleTickerProviderStateMixin {
   static const _kSegments = 13;
-  final List<AnimationController> _segCtrl = [];
-  final List<Animation<double>> _segScale = [];
+  late final AnimationController _bounceCtrl;
+  late final Animation<double> _bounceScale;
   int _prevActual = 0;
+  int _bounceFrom = -1;
+  int _bounceTo = -1;
 
   @override
   void initState() {
     super.initState();
-    _buildControllers();
+    _bounceCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+      value: 1.0,
+    );
+    _bounceScale = Tween<double>(begin: 0.5, end: 1.0).animate(
+      CurvedAnimation(parent: _bounceCtrl, curve: Curves.elasticOut),
+    );
     _prevActual = widget.actual;
-  }
-
-  void _buildControllers() {
-    for (int i = 0; i < _kSegments; i++) {
-      final ctrl = AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 320),
-      );
-      _segCtrl.add(ctrl);
-      _segScale.add(Tween<double>(begin: 0.5, end: 1.0).animate(
-        CurvedAnimation(parent: ctrl, curve: Curves.elasticOut),
-      ));
-      // Pre-fill segments that are already won on init.
-      if (i < widget.actual) ctrl.value = 1.0;
-    }
   }
 
   @override
@@ -70,15 +63,13 @@ class _TrickProgressIndicatorState extends State<TrickProgressIndicator>
     super.didUpdateWidget(old);
     if (widget.actual != _prevActual) {
       if (widget.actual > _prevActual) {
-        // Animate newly-filled segments.
-        for (int i = _prevActual; i < widget.actual && i < _kSegments; i++) {
-          _segCtrl[i].forward(from: 0.0);
-        }
+        _bounceFrom = _prevActual;
+        _bounceTo = widget.actual.clamp(0, _kSegments);
+        _bounceCtrl.forward(from: 0.0);
       } else {
-        // Reset unfilled segments instantly.
-        for (int i = widget.actual; i < _prevActual && i < _kSegments; i++) {
-          _segCtrl[i].value = 0.0;
-        }
+        _bounceFrom = -1;
+        _bounceTo = -1;
+        _bounceCtrl.value = 1.0;
       }
       _prevActual = widget.actual;
     }
@@ -86,9 +77,7 @@ class _TrickProgressIndicatorState extends State<TrickProgressIndicator>
 
   @override
   void dispose() {
-    for (final c in _segCtrl) {
-      c.dispose();
-    }
+    _bounceCtrl.dispose();
     super.dispose();
   }
 
@@ -106,7 +95,7 @@ class _TrickProgressIndicatorState extends State<TrickProgressIndicator>
     final color = _barColor();
     final segH = widget.compact ? 5.0 : 6.5;
     final labelSize = widget.compact ? 8.0 : 9.5;
-    final segmentCount = widget.declared ?? 0;
+    final segmentCount = (widget.declared ?? 0).clamp(0, _kSegments);
 
     // Max dot size and min gap constants
     final maxSegW = widget.compact ? 5.5 : 7.0;
@@ -120,73 +109,75 @@ class _TrickProgressIndicatorState extends State<TrickProgressIndicator>
         if (segmentCount > 0) ...[
           LayoutBuilder(
             builder: (context, constraints) {
-              // Compute segment width and gap that always fit the available width.
-              // Available width may be unconstrained (e.g. inside a Row with
-              // mainAxisSize.min), so fall back to a sensible max.
+              final preferredWidth =
+                  maxSegW * segmentCount + minGap * (segmentCount - 1);
               final availW = constraints.hasBoundedWidth
                   ? constraints.maxWidth
-                  : (maxSegW * segmentCount + minGap * (segmentCount - 1));
+                  : preferredWidth;
 
-              // First try fitting with the preferred gap.
+              if (availW <= 0) {
+                return SizedBox(height: segH);
+              }
+
               double segW = maxSegW;
               double gap = minGap;
 
-              final totalPreferred =
-                  segW * segmentCount + gap * (segmentCount - 1);
-
-              if (totalPreferred > availW && segmentCount > 1) {
-                // Scale everything down proportionally so they fit exactly.
-                final scale = availW / totalPreferred;
-                segW = (segW * scale).clamp(2.0, maxSegW);
-                gap = (gap * scale).clamp(0.5, minGap);
+              if (preferredWidth > availW) {
+                // Scale strictly without lower-bound clamps that exceed availW.
+                final scale = (availW - 0.05).clamp(0.0, availW) / preferredWidth;
+                segW = maxSegW * scale;
+                gap = segmentCount > 1 ? minGap * scale : 0.0;
               }
 
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: List.generate(segmentCount, (i) {
-                  final filled = i < widget.actual;
-                  final isTarget = i == segmentCount - 1;
+              return FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: List.generate(segmentCount, (i) {
+                    final filled = i < widget.actual;
+                    final isTarget = i == segmentCount - 1;
+                    final isBouncing =
+                        filled && i >= _bounceFrom && i < _bounceTo;
 
-                  return Padding(
-                    padding: EdgeInsets.only(
-                        right: i < segmentCount - 1 ? gap : 0),
-                    child: AnimatedBuilder(
-                      animation: _segCtrl[i],
-                      builder: (_, __) {
-                        final scale = filled ? _segScale[i].value : 1.0;
-                        return Transform.scale(
-                          scale: scale,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 300),
-                            width: segW,
-                            height: segH,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(2),
-                              color: filled ? color : AppTheme.deepNavy,
-                              border: Border.all(
-                                color: isTarget && !filled
-                                    ? color.withValues(alpha: 0.7)
-                                    : (filled
-                                        ? Colors.transparent
-                                        : AppTheme.steelBlue
-                                            .withValues(alpha: 0.2)),
-                                width: isTarget && !filled ? 1.2 : 0.8,
-                              ),
-                              boxShadow: filled
-                                  ? [
-                                      BoxShadow(
-                                        color: color.withValues(alpha: 0.35),
-                                        blurRadius: 4,
-                                      )
-                                    ]
-                                  : null,
-                            ),
+                    final dot = SizedBox(
+                      width: segW,
+                      height: segH,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(2),
+                          color: filled ? color : AppTheme.deepNavy,
+                          border: Border.all(
+                            color: isTarget && !filled
+                                ? color.withValues(alpha: 0.7)
+                                : (filled
+                                    ? Colors.transparent
+                                    : AppTheme.steelBlue
+                                        .withValues(alpha: 0.2)),
+                            width: isTarget && !filled ? 1.0 : 0.7,
                           ),
-                        );
-                      },
-                    ),
-                  );
-                }),
+                          boxShadow: filled
+                              ? [
+                                  BoxShadow(
+                                    color: color.withValues(alpha: 0.35),
+                                    blurRadius: 4,
+                                  )
+                                ]
+                              : null,
+                        ),
+                      ),
+                    );
+
+                    return Padding(
+                      padding: EdgeInsetsDirectional.only(
+                        end: i < segmentCount - 1 ? gap : 0,
+                      ),
+                      child: isBouncing
+                          ? ScaleTransition(scale: _bounceScale, child: dot)
+                          : dot,
+                    );
+                  }),
+                ),
               );
             },
           ),
@@ -194,17 +185,17 @@ class _TrickProgressIndicatorState extends State<TrickProgressIndicator>
         ],
 
         // ── Fraction label ─────────────────────────────────────────
-        AnimatedDefaultTextStyle(
-          duration: const Duration(milliseconds: 300),
+        Text(
+          widget.declared != null
+              ? '${widget.actual} / ${widget.declared}'
+              : '${widget.actual}',
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.fade,
           style: AppFonts.cooper(
             color: color,
             fontSize: labelSize,
             fontWeight: FontWeight.w700,
-          ),
-          child: Text(
-            widget.declared != null
-                ? '${widget.actual} / ${widget.declared}'
-                : '${widget.actual}',
           ),
         ),
       ],

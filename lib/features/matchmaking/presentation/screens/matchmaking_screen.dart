@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/icons/app_icons.dart';
-import '../../../../core/models/game_state.dart';
 import '../../../../core/utils/home_layout_metrics.dart';
 import '../../../../core/widgets/app_buttons.dart';
 import '../../../../features/lobby/domain/models/room_player.dart';
@@ -172,9 +171,7 @@ class _MatchmakingScreenState extends State<MatchmakingScreen>
         _dialogOpen = false;
       });
     }
-    if (!_hasNavigatedToGame &&
-        provider.state?.phase != null &&
-        provider.state!.phase != GamePhase.lobby) {
+    if (!_hasNavigatedToGame && provider.hasPlayableEstimationState) {
       _hasNavigatedToGame = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) Navigator.pushReplacementNamed(context, '/game');
@@ -621,9 +618,7 @@ class _LiveBadgeState extends State<_LiveBadge>
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: accent.withValues(
-                    alpha: widget.searching
-                        ? 0.4 + (_dot.value * 0.6)
-                        : 1,
+                    alpha: widget.searching ? 0.4 + (_dot.value * 0.6) : 1,
                   ),
                 ),
               );

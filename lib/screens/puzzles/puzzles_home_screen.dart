@@ -72,7 +72,7 @@ class _PuzzlesHomeScreenState extends State<PuzzlesHomeScreen> {
               // Background wallpaper
               Positioned.fill(
                 child: Image.asset(
-                  'assets/wallpapers/w1.jpg',
+                  'assets/wallpapers/w1.webp',
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => Container(
                     decoration: const BoxDecoration(gradient: AppTheme.bgGradient),

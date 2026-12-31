@@ -23,6 +23,7 @@ class AuthService extends ChangeNotifier {
   UserProfile? _currentProfile;
   bool _isLoading = false;
   bool _isInitialized = false;
+  Future<UserProfile?>? _refreshInFlight;
   StreamSubscription<AuthState>? _authSubscription;
 
   UserProfile? get currentProfile => _currentProfile;
@@ -45,10 +46,11 @@ class AuthService extends ChangeNotifier {
       }
     }
 
-    _authSubscription = _supabase.auth.onAuthStateChange.listen((data) async {
+    _authSubscription = _supabase.auth.onAuthStateChange.listen((data) {
+      if (data.event == AuthChangeEvent.initialSession) return;
       final session = data.session;
       if (session != null && session.user.isAnonymous == false) {
-        await refreshProfile();
+        unawaited(refreshProfile());
       } else {
         _currentProfile = null;
         notifyListeners();
@@ -56,7 +58,12 @@ class AuthService extends ChangeNotifier {
     });
 
     if (isAuthenticated) {
-      await refreshProfile();
+      unawaited(
+        refreshProfile().timeout(
+          const Duration(seconds: 5),
+          onTimeout: () => _currentProfile,
+        ),
+      );
     } else {
       await ProfileService.ensureGuestAvatar();
     }
@@ -179,7 +186,19 @@ class AuthService extends ChangeNotifier {
   }
 
   /// Fetches latest profile from `public.profiles`
-  Future<UserProfile?> refreshProfile() async {
+  Future<UserProfile?> refreshProfile() {
+    final inFlight = _refreshInFlight;
+    if (inFlight != null) return inFlight;
+    final future = _doRefreshProfile();
+    _refreshInFlight = future.whenComplete(() {
+      if (identical(_refreshInFlight, future)) {
+        _refreshInFlight = null;
+      }
+    });
+    return _refreshInFlight!;
+  }
+
+  Future<UserProfile?> _doRefreshProfile() async {
     final user = currentUser;
     if (user == null || user.isAnonymous) {
       _currentProfile = null;

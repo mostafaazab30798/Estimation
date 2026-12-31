@@ -3,6 +3,7 @@
 // Ultra-luxury emerald & gold poster card matching the template — 100% Arabic Edition.
 
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:estimation/theme/app_theme.dart';
 
@@ -1015,7 +1016,9 @@ class _RadarChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _RadarChartPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _RadarChartPainter oldDelegate) =>
+      !listEquals(values, oldDelegate.values) ||
+      !listEquals(labels, oldDelegate.labels);
 }
 
 // ── Poster Background Watermark Painter ──────────────────────────────────────

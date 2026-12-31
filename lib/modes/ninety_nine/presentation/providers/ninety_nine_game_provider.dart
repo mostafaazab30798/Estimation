@@ -35,6 +35,8 @@ class NinetyNineGameProvider extends ChangeNotifier {
   PlayingCard? _lastPlayedCard;
   String? _lastPlayedPlayerName;
   List<NinetyNineMove> _moveHistory = [];
+  int? _turnDeadlineEpochMs;
+  int? _scoringDeadlineEpochMs;
   NinetyNineGameClient? _client;
   void Function(String action, [Map<String, dynamic>? data])? onSendAction;
   String? _myPlayerId;
@@ -64,6 +66,8 @@ class NinetyNineGameProvider extends ChangeNotifier {
     _lastPlayedCard = state.lastPlayedCard;
     _lastPlayedPlayerName = state.lastPlayedPlayerName;
     _moveHistory = List.from(state.moveHistory);
+    _turnDeadlineEpochMs = state.turnDeadlineEpochMs;
+    _scoringDeadlineEpochMs = state.scoringDeadlineEpochMs;
     notifyListeners();
   }
 
@@ -82,6 +86,17 @@ class NinetyNineGameProvider extends ChangeNotifier {
   PlayingCard? get lastPlayedCard => _lastPlayedCard;
   String? get lastPlayedPlayerName => _lastPlayedPlayerName;
   List<NinetyNineMove> get moveHistory => List.unmodifiable(_moveHistory);
+  int? get turnDeadlineEpochMs => _turnDeadlineEpochMs;
+  int? get scoringDeadlineEpochMs => _scoringDeadlineEpochMs;
+
+  List<NinetyNinePlayer> get seatedPlayers {
+    final list = _players;
+    final localId = localPlayer?.id;
+    if (localId == null || list.isEmpty) return List.unmodifiable(list);
+    final idx = list.indexWhere((p) => p.id == localId);
+    if (idx <= 0) return List.unmodifiable(list);
+    return List.unmodifiable([...list.sublist(idx), ...list.sublist(0, idx)]);
+  }
 
   NinetyNinePlayer? get currentPlayer =>
       _players.isNotEmpty && _currentPlayerIndex < _players.length
@@ -194,6 +209,8 @@ class NinetyNineGameProvider extends ChangeNotifier {
     _lastPlayedCard = null;
     _lastPlayedPlayerName = null;
     _moveHistory = [];
+    _turnDeadlineEpochMs = null;
+    _scoringDeadlineEpochMs = null;
     _client = null;
     _myPlayerId = null;
     notifyListeners();

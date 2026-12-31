@@ -51,12 +51,12 @@ class _TurnTimerBadgeState extends State<TurnTimerBadge>
     _pulseCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 600),
-    )..repeat(reverse: true);
+    );
 
     _pulseAnim = CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut);
 
     _calculateRemainingTime();
-    _ticker = Timer.periodic(const Duration(milliseconds: 100), (_) {
+    _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {
       _calculateRemainingTime();
     });
   }
@@ -90,6 +90,7 @@ class _TurnTimerBadgeState extends State<TurnTimerBadge>
         setState(() {
           _remainingSeconds = remaining;
         });
+        _syncWarningPulse(remaining);
         _handleWarningHaptics(remaining);
       }
     } else {
@@ -99,7 +100,18 @@ class _TurnTimerBadgeState extends State<TurnTimerBadge>
         setState(() {
           _remainingSeconds = fallback;
         });
+        _syncWarningPulse(fallback);
       }
+    }
+  }
+
+  void _syncWarningPulse(int remaining) {
+    final shouldPulse = remaining > 0 && remaining <= 5;
+    if (shouldPulse && !_pulseCtrl.isAnimating) {
+      _pulseCtrl.repeat(reverse: true);
+    } else if (!shouldPulse && _pulseCtrl.isAnimating) {
+      _pulseCtrl.stop();
+      _pulseCtrl.value = 0;
     }
   }
 

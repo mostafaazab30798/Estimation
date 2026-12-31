@@ -136,49 +136,51 @@ class _OnlinePlayBlockDialogState extends State<_OnlinePlayBlockDialog> {
           Text(
             activeElsewhere
                 ? 'هذا الحساب داخل مباراة الآن على جهاز آخر. اخرج من المباراة على الجهاز الآخر أولاً، وبعدها يمكنك اختيار الجهاز الذي سيستعيد المقعد.'
-                : widget.canReturnToGame
-                ? 'لديك مباراة ما زالت جارية. بعد 30 ثانية يلعب البوت مكانك. لديك حتى 5 دقائق للعودة واستعادة مقعدك قبل أن تُفصل تلقائياً.'
-                : 'تم فصلك من مباراة سابقة. انتظر حتى ينتهي الحظر قبل دخول طابور أونلاين جديد.',
+                : widget.status.emptyRoomTerminationPending
+                    ? 'غادر جميع اللاعبين الحقيقيين المباراة. ستُغلق تلقائياً بعد دقيقة من مغادرة آخر لاعب، ويمكنك العودة قبل انتهاء المهلة.'
+                    : widget.canReturnToGame
+                        ? 'لديك مباراة ما زالت جارية. بعد 30 ثانية يلعب البوت مكانك. لديك حتى 5 دقائق للعودة واستعادة مقعدك قبل أن تُفصل تلقائياً.'
+                        : 'تم فصلك من مباراة سابقة. انتظر حتى ينتهي الحظر قبل دخول طابور أونلاين جديد.',
             style: AppFonts.cooper(color: AppTheme.cream, height: 1.5),
           ),
           if (!activeElsewhere && _remaining.inSeconds > 0)
             const SizedBox(height: 16),
           if (!activeElsewhere && _remaining.inSeconds > 0)
             Container(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-            decoration: BoxDecoration(
-              color: AppTheme.navyDark.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppTheme.gold.withValues(alpha: 0.35)),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  'الوقت المتبقي',
-                  style: AppFonts.cooper(
-                    color: AppTheme.steelBlue,
-                    fontSize: 13,
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+              decoration: BoxDecoration(
+                color: AppTheme.navyDark.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(12),
+                border:
+                    Border.all(color: AppTheme.gold.withValues(alpha: 0.35)),
+              ),
+              child: Column(
+                children: [
+                  Text(
+                    'الوقت المتبقي',
+                    style: AppFonts.cooper(
+                      color: AppTheme.steelBlue,
+                      fontSize: 13,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _countdownLabel,
-                  style: AppFonts.cooper(
-                    color: AppTheme.gold,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 2,
+                  const SizedBox(height: 4),
+                  Text(
+                    _countdownLabel,
+                    style: AppFonts.cooper(
+                      color: AppTheme.gold,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
         ],
       ),
       actions: [
         TextButton(
-          onPressed: () =>
-              Navigator.pop(context, _OnlinePlayBlockChoice.wait),
+          onPressed: () => Navigator.pop(context, _OnlinePlayBlockChoice.wait),
           child: Text(activeElsewhere ? 'حسناً' : 'انتظر',
               style: AppFonts.cooper()),
         ),

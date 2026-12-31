@@ -59,7 +59,9 @@ class OnlinePlayGate extends ChangeNotifier {
   }
 
   Duration get _syncInterval {
-    if (_status.activeOnAnotherDevice) return const Duration(seconds: 5);
+    if (_status.activeOnAnotherDevice || _status.emptyRoomTerminationPending) {
+      return const Duration(seconds: 5);
+    }
     if (_consecutiveFailures <= 0) return const Duration(seconds: 15);
     if (_consecutiveFailures < 3) return const Duration(seconds: 20);
     return const Duration(seconds: 30);

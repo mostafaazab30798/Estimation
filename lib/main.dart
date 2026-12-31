@@ -42,7 +42,7 @@ import 'core/widgets/device_orientation_locker.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await AppFonts.loadFonts();
+  AppFonts.configure();
 
   // Enable full-screen edge-to-edge mode for status & navigation bars
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -60,7 +60,7 @@ void main() async {
   await applyDeviceOrientationPolicyFromPlatform();
 
   const serverAuthority =
-      bool.fromEnvironment('SERVER_AUTHORITY', defaultValue: false);
+      bool.fromEnvironment('SERVER_AUTHORITY', defaultValue: true);
   GameActionService.useServerAuthority = serverAuthority;
 
   runApp(
@@ -78,6 +78,7 @@ class AppBootstrap extends StatefulWidget {
 }
 
 class _AppBootstrapState extends State<AppBootstrap> {
+  static bool _supabaseInitialized = false;
   bool _isReady = false;
   bool _isLoading = true;
   Object? _error;
@@ -96,11 +97,20 @@ class _AppBootstrapState extends State<AppBootstrap> {
     });
 
     try {
+      await AppConfig.ensureLoaded(flavor: appFlavor);
+      if (!const bool.hasEnvironment('SERVER_AUTHORITY') &&
+          AppConfig.fallbackServerAuthority != null) {
+        GameActionService.useServerAuthority =
+            AppConfig.fallbackServerAuthority!;
+      }
       AppConfig.validateConfiguration();
-      await Supabase.initialize(
-        url: AppConfig.supabaseUrl,
-        publishableKey: AppConfig.supabaseAnonKey,
-      );
+      if (!_supabaseInitialized) {
+        await Supabase.initialize(
+          url: AppConfig.supabaseUrl,
+          publishableKey: AppConfig.supabaseAnonKey,
+        );
+        _supabaseInitialized = true;
+      }
 
       await Future.wait([
         DevicePerformanceService.instance.initialize(),

@@ -27,6 +27,8 @@ class GameServer {
   static const disconnectedPlayerGracePeriod = kBotTakeoverDelay;
 
   final StateUpdateCallback onStateUpdate;
+  final void Function(GameState state, int? actionSeq)?
+      onAuthorityBroadcastState;
   final void Function(Map<String, dynamic> reactionData)? onReaction;
   final void Function(Map<String, dynamic> earthquakeData)? onEarthquake;
 
@@ -60,7 +62,12 @@ class GameServer {
   bool serverAuthorityMode = false;
   bool _serverAuthorityGameStarted = false;
 
-  GameServer({required this.onStateUpdate, this.onReaction, this.onEarthquake});
+  GameServer({
+    required this.onStateUpdate,
+    this.onAuthorityBroadcastState,
+    this.onReaction,
+    this.onEarthquake,
+  });
 
   // ── Lifecycle ────────────────────────────────────────────────
 
@@ -129,6 +136,8 @@ class GameServer {
       },
     );
 
+    _registerAuthorityBroadcastListeners();
+
     // Listen for presence leave to automatically remove disconnected players
     _channel!.onPresenceLeave(_handlePresenceLeave);
 
@@ -172,6 +181,52 @@ class GameServer {
     _turnTimer?.cancel();
     _botTimer?.cancel();
     _trickTimer?.cancel();
+  }
+
+  void _registerAuthorityBroadcastListeners() {
+    if (_channel == null) return;
+    _channel!.onBroadcast(
+      event: 'state',
+      callback: (rawPayload) {
+        if (!serverAuthorityMode) return;
+        try {
+          final json = (rawPayload.containsKey('payload') &&
+                  rawPayload['payload'] is Map<String, dynamic>)
+              ? rawPayload['payload'] as Map<String, dynamic>
+              : rawPayload;
+          if (!json.containsKey('players') || json['players'] == null) return;
+          final actionSeq = (json['actionSeq'] as num?)?.toInt();
+          final incoming = GameState.fromJson(json);
+          if (incoming.phase == GamePhase.lobby) return;
+          _serverAuthorityGameStarted = true;
+          onAuthorityBroadcastState?.call(incoming, actionSeq);
+        } catch (e) {
+          debugPrint('[GameServer] Authority state parse error: $e');
+        }
+      },
+    );
+    _channel!.onBroadcast(
+      event: 'reaction',
+      callback: (rawPayload) {
+        if (!serverAuthorityMode) return;
+        final data = (rawPayload.containsKey('payload') &&
+                rawPayload['payload'] is Map<String, dynamic>)
+            ? rawPayload['payload'] as Map<String, dynamic>
+            : rawPayload;
+        onReaction?.call(data);
+      },
+    );
+    _channel!.onBroadcast(
+      event: 'earthquake',
+      callback: (rawPayload) {
+        if (!serverAuthorityMode) return;
+        final data = (rawPayload.containsKey('payload') &&
+                rawPayload['payload'] is Map<String, dynamic>)
+            ? rawPayload['payload'] as Map<String, dynamic>
+            : rawPayload;
+        onEarthquake?.call(data);
+      },
+    );
   }
 
   int get playerCount => _state.players.length;
@@ -668,16 +723,17 @@ class GameServer {
     _scheduleBotTurn();
     _startTurnTimer();
 
-    // Keep owner-only hand rows fresh for client RPC recovery.
-    if (_state.players.any((p) =>
-        p.hand.isNotEmpty && !p.id.startsWith('bot_'))) {
-      _saveHandCards();
-    }
+    // Under server authority, the Edge Function owns game_state and private hands.
+    if (!serverAuthorityMode) {
+      if (_state.players.any((p) =>
+          p.hand.isNotEmpty && !p.id.startsWith('bot_'))) {
+        _saveHandCards();
+      }
 
-    // Persist a snapshot on phase change or phase snapshot updates
-    if (_state.phase != _lastPersistedPhase) {
-      _lastPersistedPhase = _state.phase;
-      _persistSnapshotAndHands();
+      if (_state.phase != _lastPersistedPhase) {
+        _lastPersistedPhase = _state.phase;
+        _persistSnapshotAndHands();
+      }
     }
   }
 
@@ -907,6 +963,7 @@ class GameServer {
       event: 'leaveRequest',
       callback: _handleLeaveRequest,
     );
+    _registerAuthorityBroadcastListeners();
 
     _channel!.onPresenceLeave(_handlePresenceLeave);
 

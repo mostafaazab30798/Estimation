@@ -33,6 +33,17 @@
         "dev",
         "--dart-define-from-file=config/env.dev.json"
       ]
+    },
+    {
+      "name": "Run main.dart (CodeLens default)",
+      "templateFor": "lib/main.dart",
+      "request": "launch",
+      "type": "dart",
+      "toolArgs": [
+        "--flavor",
+        "prod",
+        "--dart-define-from-file=config/env.prod.json"
+      ]
     }
   ]
 }

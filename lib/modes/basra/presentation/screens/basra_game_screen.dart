@@ -1,5 +1,7 @@
 // lib/modes/basra/presentation/screens/basra_game_screen.dart
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -19,6 +21,7 @@ import 'package:estimation/services/ranking_service.dart';
 import 'package:estimation/theme/app_theme.dart';
 import 'package:estimation/widgets/hud/casino_table.dart';
 import 'package:estimation/widgets/hud/game_background.dart';
+import 'package:estimation/widgets/hud/reaction_bubble_widget.dart';
 import 'package:estimation/widgets/hud/reaction_picker_sheet.dart';
 import 'package:estimation/widgets/level_up_dialog.dart';
 import 'package:estimation/core/widgets/app_buttons.dart';
@@ -40,6 +43,7 @@ class _BasraGameScreenState extends State<BasraGameScreen>
   bool _delayingEndOverlay = false;
   int? _delayedEndRound;
   XpRewardBreakdown? _xp;
+  Timer? _endOverlayTimer;
 
   @override
   void initState() {
@@ -52,6 +56,7 @@ class _BasraGameScreenState extends State<BasraGameScreen>
 
   @override
   void dispose() {
+    _endOverlayTimer?.cancel();
     _basraFlash.dispose();
     super.dispose();
   }
@@ -63,7 +68,9 @@ class _BasraGameScreenState extends State<BasraGameScreen>
         '${turn.playerId}-${turn.playedCard.id}-${turn.tableBefore.length}';
     if (key == _lastTurnKey) return;
     _lastTurnKey = key;
-    _basraFlash.forward(from: 0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _basraFlash.forward(from: 0);
+    });
   }
 
   void _maybeDelayEndOverlay(BasraGameProvider game) {
@@ -77,7 +84,8 @@ class _BasraGameScreenState extends State<BasraGameScreen>
     if (_delayedEndRound == game.currentRoundNumber) return;
     _delayedEndRound = game.currentRoundNumber;
     _delayingEndOverlay = true;
-    Future<void>.delayed(const Duration(milliseconds: 1400), () {
+    _endOverlayTimer?.cancel();
+    _endOverlayTimer = Timer(const Duration(milliseconds: 1400), () {
       if (!mounted) return;
       setState(() => _delayingEndOverlay = false);
     });
@@ -109,6 +117,8 @@ class _BasraGameScreenState extends State<BasraGameScreen>
             const Positioned.fill(
               child: RepaintBoundary(
                 child: CustomPaint(
+                  isComplex: true,
+                  willChange: false,
                   painter: CasinoTablePainter(glowColor: AppTheme.phasePlay),
                 ),
               ),
@@ -336,7 +346,74 @@ class _BasraGameScreenState extends State<BasraGameScreen>
 
   Widget _buildReactions(BuildContext context, BasraGameProvider game) {
     if (game.activeReactions.isEmpty) return const SizedBox.shrink();
-    return const SizedBox.shrink();
+    final isPortrait =
+        MediaQuery.of(context).orientation == Orientation.portrait;
+    final seated = game.seatedPlayers;
+    final local = game.localPlayer;
+    final bubbles = <Widget>[];
+
+    if (local != null && game.activeReactions.containsKey(local.id)) {
+      final reaction = game.activeReactions[local.id]!;
+      bubbles.add(
+        Positioned(
+          bottom: isPortrait ? 138 : 88,
+          left: isPortrait ? 20 : 110,
+          child: ReactionBubbleWidget(
+            key: ValueKey(reaction.id),
+            reaction: reaction,
+            anchorAlignment: Alignment.bottomLeft,
+          ),
+        ),
+      );
+    }
+
+    for (var i = 1; i < seated.length; i++) {
+      final player = seated[i];
+      final reaction = game.activeReactions[player.id];
+      if (reaction == null) continue;
+      if (seated.length == 2 || (seated.length == 4 && i == 2)) {
+        bubbles.add(
+          Positioned(
+            top: 150,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: ReactionBubbleWidget(
+                key: ValueKey(reaction.id),
+                reaction: reaction,
+                anchorAlignment: Alignment.topCenter,
+              ),
+            ),
+          ),
+        );
+      } else if (i == 1) {
+        bubbles.add(
+          Positioned(
+            left: 16,
+            bottom: 245,
+            child: ReactionBubbleWidget(
+              key: ValueKey(reaction.id),
+              reaction: reaction,
+              anchorAlignment: Alignment.centerLeft,
+            ),
+          ),
+        );
+      } else {
+        bubbles.add(
+          Positioned(
+            right: 16,
+            bottom: 245,
+            child: ReactionBubbleWidget(
+              key: ValueKey(reaction.id),
+              reaction: reaction,
+              anchorAlignment: Alignment.centerRight,
+            ),
+          ),
+        );
+      }
+    }
+
+    return Stack(children: bubbles);
   }
 
   void _award(BasraGameProvider game) {
@@ -350,7 +427,9 @@ class _BasraGameScreenState extends State<BasraGameScreen>
       won: won,
       roundsPlayed: game.currentRoundNumber,
     );
-    setState(() => _xp = breakdown);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _xp = breakdown);
+    });
     HistoryService.saveMatchRecordDirect(MatchRecord(
       date: DateTime.now().toIso8601String(),
       winnerName: winner.name,

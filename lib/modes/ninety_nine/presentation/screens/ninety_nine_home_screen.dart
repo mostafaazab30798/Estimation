@@ -185,7 +185,7 @@ class _NinetyNineHomeScreenState extends State<NinetyNineHomeScreen>
           fit: StackFit.expand,
           children: [
             const ModeHomeBackground(
-              wallpaperAsset: 'assets/wallpapers/w2.jpg',
+              wallpaperAsset: 'assets/wallpapers/w2.webp',
               primaryGlow: _red,
               secondaryGlow: AppTheme.gold,
             ),
@@ -272,7 +272,7 @@ class _NinetyNineHomeScreenState extends State<NinetyNineHomeScreen>
       subtitle: 'تحدي السرعة والموت المفاجئ',
       emblem: ModeHomeArtEmblem.responsive(
         context,
-        asset: 'assets/99.png',
+        asset: 'assets/99.webp',
         accent: const Color(0xFFFF2D95),
         compact: compact,
       ),

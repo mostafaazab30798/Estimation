@@ -61,9 +61,20 @@ class _GameScreenState extends State<GameScreen> {
   GamePhase? _lastDialogPhase;
   bool? _lastDialogIsMyTurn;
 
+  bool _backCardPrecached = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_backCardPrecached) {
+      _backCardPrecached = true;
+      unawaited(
+        precacheImage(
+          const ResizeImage(AssetImage('assets/back.webp'), width: 120),
+          context,
+        ).catchError((_) {}),
+      );
+    }
     final provider = context.read<GameProvider>();
     if (identical(provider, _observedProvider)) return;
 
@@ -103,8 +114,16 @@ class _GameScreenState extends State<GameScreen> {
   void _maybeShowDialogs(
       GameProvider provider, GameState state, bool isMyTurn) {
     final phase = state.phase;
+    final missingActiveDialog = isMyTurn &&
+        ((phase == GamePhase.dashCall && !_dashCallDialogOpen) ||
+            (phase == GamePhase.auction && !_bidDialogOpen) ||
+            (phase == GamePhase.declarations && !_declarationDialogOpen));
 
-    if (phase == _lastDialogPhase && isMyTurn == _lastDialogIsMyTurn) return;
+    if (!missingActiveDialog &&
+        phase == _lastDialogPhase &&
+        isMyTurn == _lastDialogIsMyTurn) {
+      return;
+    }
     _lastDialogPhase = phase;
     _lastDialogIsMyTurn = isMyTurn;
 
@@ -218,6 +237,8 @@ class _GameScreenState extends State<GameScreen> {
               Positioned.fill(
                 child: RepaintBoundary(
                   child: CustomPaint(
+                    isComplex: true,
+                    willChange: false,
                     painter: CasinoTablePainter(
                       glowColor: tableGlowColor,
                       trump: state.trump,
@@ -359,13 +380,15 @@ class _GameScreenState extends State<GameScreen> {
                             final me = prov.me;
                             if (me == null) return const SizedBox();
 
-                            final handWidget = PlayerHand(
-                              hand: prov.myHand,
-                              isMyTurn: prov.isMyTurn,
-                              state: prov.state!,
-                              me: prov.me,
-                              onPlayCard: prov.playCard,
-                              onEarthquakeStrike: prov.triggerEarthquakeStrike,
+                            final handWidget = RepaintBoundary(
+                              child: PlayerHand(
+                                hand: prov.myHand,
+                                isMyTurn: prov.isMyTurn,
+                                state: prov.state!,
+                                me: prov.me,
+                                onPlayCard: prov.playCard,
+                                onEarthquakeStrike: prov.triggerEarthquakeStrike,
+                              ),
                             );
 
                             final playerInfoCard = KeyedSubtree(
@@ -476,35 +499,53 @@ class _GameScreenState extends State<GameScreen> {
                     ),
 
                     // ── Reactions Overlay (Bubbles over player seats) ───────
-                    Consumer<GameProvider>(
-                      builder: (ctx, prov, _) =>
-                          _buildReactionsOverlay(prov, layout),
+                    Selector<GameProvider, int>(
+                      selector: (_, prov) => Object.hashAll(
+                        prov.activeReactions.values.map((r) => r.id),
+                      ),
+                      builder: (ctx, _, __) => _buildReactionsOverlay(
+                        ctx.read<GameProvider>(),
+                        layout,
+                      ),
                     ),
 
                     // ── Phase overlay ─────────────────────────────────
-                    Consumer<GameProvider>(
-                      builder: (ctx, prov, _) =>
-                          _buildPhaseOverlay(ctx, prov.state!, prov),
+                    Selector<GameProvider, ({GamePhase? phase, int passed, int rejections, String? voidDeclarer})>(
+                      selector: (_, prov) => (
+                        phase: prov.state?.phase,
+                        passed: prov.state?.voidCheckPassed.length ?? 0,
+                        rejections: prov.state?.voidRedealRejections.length ?? 0,
+                        voidDeclarer: prov.state?.voidDeclaringPlayerId,
+                      ),
+                      builder: (ctx, _, __) {
+                        final prov = ctx.read<GameProvider>();
+                        final st = prov.state;
+                        if (st == null) return const SizedBox.shrink();
+                        return _buildPhaseOverlay(ctx, st, prov);
+                      },
                     ),
 
                     // ── Reconnection banner ───────────────────────────
-                    Consumer<ReconnectionManager>(
-                      builder: (ctx, reconnect, _) => ReconnectionBanner(
-                        reconnectionState:
-                            ctx.watch<GameProvider>().status ==
-                                    ConnectionStatus.connected
-                                ? ReconnectionState.idle
-                                : reconnect.reconnectionState,
-                        onRetry: reconnect.retry,
-                        onGoHome: () async {
-                          await reconnect.dismissAndGoHome();
-                          if (ctx.mounted) {
-                            ctx.read<GameProvider>().reset();
-                            Navigator.of(ctx, rootNavigator: true)
-                                .pushNamedAndRemoveUntil('/', (route) => false);
-                          }
-                        },
-                      ),
+                    Selector2<ReconnectionManager, GameProvider, ReconnectionState>(
+                      selector: (_, reconnect, prov) =>
+                          prov.status == ConnectionStatus.connected
+                              ? ReconnectionState.idle
+                              : reconnect.reconnectionState,
+                      builder: (ctx, bannerState, _) {
+                        final reconnect = ctx.read<ReconnectionManager>();
+                        return ReconnectionBanner(
+                          reconnectionState: bannerState,
+                          onRetry: reconnect.retry,
+                          onGoHome: () async {
+                            await reconnect.dismissAndGoHome();
+                            if (ctx.mounted) {
+                              ctx.read<GameProvider>().reset();
+                              Navigator.of(ctx, rootNavigator: true)
+                                  .pushNamedAndRemoveUntil('/', (route) => false);
+                            }
+                          },
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -1024,10 +1065,11 @@ class HiddenCardFan extends StatelessWidget {
     final cardH = cardW / 0.65;
     final overlap = layout.hiddenCardOverlap;
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (!isRight) _buildRemainingText(layout),
+    return RepaintBoundary(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!isRight) _buildRemainingText(layout),
         if (!isRight)
           SizedBox(width: layout.screenSize == GameScreenSize.phone ? 7 : 9),
         SizedBox(
@@ -1059,7 +1101,8 @@ class HiddenCardFan extends StatelessWidget {
                     ),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(4),
-                      child: Image.asset('assets/back.png', fit: BoxFit.cover),
+                      child: Image.asset('assets/back.webp',
+                          fit: BoxFit.cover, cacheWidth: 120),
                     ),
                   ),
                 ),
@@ -1071,6 +1114,7 @@ class HiddenCardFan extends StatelessWidget {
           SizedBox(width: layout.screenSize == GameScreenSize.phone ? 7 : 9),
         if (isRight) _buildRemainingText(layout),
       ],
+      ),
     );
   }
 

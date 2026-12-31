@@ -60,7 +60,7 @@ class _PlayerAvatarRingState extends State<PlayerAvatarRing>
     _pulseCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1800),
-    )..repeat(reverse: true);
+    );
 
     _pulseAnim = CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut);
 
@@ -70,6 +70,7 @@ class _PlayerAvatarRingState extends State<PlayerAvatarRing>
     );
 
     if (widget.isCurrentTurn) {
+      _pulseCtrl.repeat(reverse: true);
       _startTurnAnimation();
     }
   }
@@ -93,8 +94,13 @@ class _PlayerAvatarRingState extends State<PlayerAvatarRing>
   void didUpdateWidget(covariant PlayerAvatarRing oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isCurrentTurn && (!oldWidget.isCurrentTurn || oldWidget.turnDeadlineEpochMs != widget.turnDeadlineEpochMs)) {
+      if (!_pulseCtrl.isAnimating) {
+        _pulseCtrl.repeat(reverse: true);
+      }
       _startTurnAnimation();
     } else if (!widget.isCurrentTurn && oldWidget.isCurrentTurn) {
+      _pulseCtrl.stop();
+      _pulseCtrl.value = 0;
       _turnTimerCtrl.stop();
       _turnTimerCtrl.reset();
     }

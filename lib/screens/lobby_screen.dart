@@ -119,20 +119,10 @@ class _LobbyScreenState extends State<LobbyScreen> {
           if (isNinetyNineStarted) {
              final nnProvider = context.read<NinetyNineGameProvider>();
              nnProvider.setClient(provider.nnClient);
-             if (provider.nnClient != null) {
-               provider.nnClient?.onStateUpdate = (state) {
-                 nnProvider.syncState(state);
-               };
-             }
              Navigator.pushReplacementNamed(context, '/ninety_nine/game');
           } else if (isBasraStarted) {
              final basraProvider = context.read<BasraGameProvider>();
              basraProvider.setClient(provider.basraClient);
-             if (provider.basraClient != null) {
-               provider.basraClient?.onStateUpdate = (state) {
-                 basraProvider.syncState(state);
-               };
-             }
              Navigator.pushReplacementNamed(context, '/basra/game');
           } else {
              Navigator.pushReplacementNamed(context, '/game');
@@ -289,7 +279,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
               // ── Background Wallpaper ─────────────────────────────────────
               Positioned.fill(
                 child: Image.asset(
-                  'assets/wallpapers/w1.jpg',
+                  'assets/wallpapers/w1.webp',
                   fit: BoxFit.cover,
                   alignment: Alignment.center,
                   width: double.infinity,
@@ -919,7 +909,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(4),
                                 child: Image.asset(
-                                  'assets/$themeId/A_S.png',
+                                  'assets/$themeId/A_S.webp',
                                   fit: BoxFit.cover,
                                   errorBuilder: (context, error, stackTrace) => 
                                       AppIcon(AppIcons.style, color: AppTheme.accentLight.withValues(alpha: 0.5)),

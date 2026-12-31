@@ -1,6 +1,8 @@
 // W0.9 / W1.10 — Build-time environment selection (no hardcoded credentials).
 
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
 enum AppEnvironment {
   dev,
@@ -38,29 +40,90 @@ class AppConfig {
       String.fromEnvironment('SUPABASE_URL', defaultValue: '');
   static const String _supabaseAnonKey =
       String.fromEnvironment('SUPABASE_ANON_KEY', defaultValue: '');
-
-  /// Production project ref — staging/dev builds must not target this host.
-  static const String productionProjectRef = String.fromEnvironment(
+  static const String _prodProjectRef = String.fromEnvironment(
     'PROD_PROJECT_REF',
     defaultValue: 'eqmkbfxerxqihforsgvx',
   );
 
-  static final AppEnvironment environment = AppEnvironment.parse(_envRaw);
+  static String? _fallbackEnv;
+  static String? _fallbackSupabaseUrl;
+  static String? _fallbackSupabaseAnonKey;
+  static String? _fallbackProdProjectRef;
+  static bool? _fallbackServerAuthority;
+
+  /// Production project ref — staging/dev builds must not target this host.
+  static String get productionProjectRef =>
+      _prodProjectRef.isNotEmpty &&
+              const bool.hasEnvironment('PROD_PROJECT_REF')
+          ? _prodProjectRef
+          : (_fallbackProdProjectRef ?? _prodProjectRef);
+
+  static AppEnvironment get environment => AppEnvironment.parse(
+        const bool.hasEnvironment('APP_ENV')
+            ? _envRaw
+            : (_fallbackEnv ?? _envRaw),
+      );
 
   static String get supabaseUrl {
-    _requireNonEmpty(_supabaseUrl, 'SUPABASE_URL');
-    return _supabaseUrl;
+    final resolved =
+        _supabaseUrl.isNotEmpty ? _supabaseUrl : (_fallbackSupabaseUrl ?? '');
+    _requireNonEmpty(resolved, 'SUPABASE_URL');
+    return resolved;
   }
 
   static String get supabaseAnonKey {
-    _requireNonEmpty(_supabaseAnonKey, 'SUPABASE_ANON_KEY');
-    return _supabaseAnonKey;
+    final resolved = _supabaseAnonKey.isNotEmpty
+        ? _supabaseAnonKey
+        : (_fallbackSupabaseAnonKey ?? '');
+    _requireNonEmpty(resolved, 'SUPABASE_ANON_KEY');
+    return resolved;
   }
+
+  static bool? get fallbackServerAuthority => _fallbackServerAuthority;
 
   static bool get isProduction => environment == AppEnvironment.production;
 
   static bool get usesExplicitDartDefines =>
       _supabaseUrl.isNotEmpty && _supabaseAnonKey.isNotEmpty;
+
+  /// Loads `config/env.<flavor>.json` from bundled assets when plain
+  /// `flutter run` was invoked without `--dart-define-from-file`.
+  /// Explicit `--dart-define` values always take precedence.
+  static Future<void> ensureLoaded({String? flavor}) async {
+    if (usesExplicitDartDefines) return;
+    final normalized = (flavor ?? 'prod').trim().toLowerCase();
+    final assetPath = switch (normalized) {
+      'dev' || 'development' => 'config/env.dev.json',
+      'staging' || 'stage' => 'config/env.staging.json',
+      _ => 'config/env.prod.json',
+    };
+    try {
+      final raw = await rootBundle.loadString(assetPath);
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      _fallbackEnv = decoded['APP_ENV']?.toString();
+      _fallbackSupabaseUrl = decoded['SUPABASE_URL']?.toString();
+      _fallbackSupabaseAnonKey = decoded['SUPABASE_ANON_KEY']?.toString();
+      _fallbackProdProjectRef = decoded['PROD_PROJECT_REF']?.toString();
+      final rawAuthority = decoded['SERVER_AUTHORITY']?.toString().toLowerCase();
+      if (rawAuthority == 'true') {
+        _fallbackServerAuthority = true;
+      } else if (rawAuthority == 'false') {
+        _fallbackServerAuthority = false;
+      }
+    } catch (e) {
+      debugPrint('[AppConfig] No bundled fallback at $assetPath: $e');
+    }
+  }
+
+  @visibleForTesting
+  static void resetFallbackForTest() {
+    _fallbackEnv = null;
+    _fallbackSupabaseUrl = null;
+    _fallbackSupabaseAnonKey = null;
+    _fallbackProdProjectRef = null;
+    _fallbackServerAuthority = null;
+  }
 
   /// Call once at startup before [Supabase.initialize].
   static void validateConfiguration() {

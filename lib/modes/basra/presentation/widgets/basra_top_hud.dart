@@ -9,7 +9,6 @@ import 'package:estimation/modes/basra/presentation/dialogs/basra_game_guide_dia
 import 'package:estimation/modes/basra/presentation/providers/basra_game_provider.dart';
 import 'package:estimation/theme/app_theme.dart';
 import 'package:estimation/widgets/hud/split_hud_panel.dart';
-import 'package:estimation/widgets/performance_blur.dart';
 
 class BasraTopHud extends StatelessWidget {
   final BasraGameProvider game;
@@ -54,18 +53,22 @@ class BasraTopHud extends StatelessWidget {
           return _buildTabletSplit(context, phaseColor, layout);
         }
 
-        return PerformanceBlur(
-          borderRadius: BorderRadius.circular(22),
-          sigmaX: 14,
-          sigmaY: 14,
+        return RepaintBoundary(
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [Color(0xCC2A4560), Color(0xCC1D3348)],
+                colors: [Color(0xEE2A4560), Color(0xEE1A2E42)],
               ),
               borderRadius: BorderRadius.circular(22),
               border: Border.all(color: AppTheme.gold.withValues(alpha: 0.2)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.3),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
             ),
             child: _buildPhoneRow(context, phaseColor),
           ),

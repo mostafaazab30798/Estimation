@@ -65,7 +65,7 @@ class _ModeSelectionScreenState extends State<ModeSelectionScreen>
       title: 'إستميشن',
       subtitle: 'البولة الكلاسيكية والميني جيم',
       accent: Color(0xFFC8F542),
-      artAsset: 'assets/estimation.png',
+      artAsset: 'assets/estimation.webp',
       route: '/kotchina/home',
       artOverflows: true,
     ),
@@ -73,7 +73,7 @@ class _ModeSelectionScreenState extends State<ModeSelectionScreen>
       title: 'بصرة',
       subtitle: 'اقتناص الأرض حتى 121 نقطة',
       accent: Color(0xFFE8B923),
-      artAsset: 'assets/basra.png',
+      artAsset: 'assets/basra.webp',
       route: '/basra/home',
       artOverflows: true,
     ),
@@ -81,7 +81,7 @@ class _ModeSelectionScreenState extends State<ModeSelectionScreen>
       title: 'مود الـ 99',
       subtitle: 'تحدي السرعة والموت المفاجئ',
       accent: Color(0xFFFF2D95),
-      artAsset: 'assets/99.png',
+      artAsset: 'assets/99.webp',
       route: '/ninety_nine/home',
     ),
   ];
@@ -146,7 +146,7 @@ class _ModeSelectionScreenState extends State<ModeSelectionScreen>
         fit: StackFit.expand,
         children: [
           const ModeHomeBackground(
-            wallpaperAsset: 'assets/wallpapers/w1.jpg',
+            wallpaperAsset: 'assets/wallpapers/w1.webp',
             primaryGlow: AppTheme.gold,
             secondaryGlow: AppTheme.midBlue,
           ),

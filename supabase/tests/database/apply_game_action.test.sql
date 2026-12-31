@@ -209,7 +209,7 @@ select tests.authenticate_as('act_alice');
 
 select throws_ok(
   $$ select public.apply_game_action(
-       'bbbbbbbb-bbbb-bbbb-bbbb-000000000001'::uuid,
+       'bbbbbbbb-bbbb-cccc-dddd-000000000001'::uuid,
        tests.get_supabase_uid('act_alice'),
        'passBid',
        '{}'::jsonb,
@@ -218,7 +218,7 @@ select throws_ok(
        '{"phase":"auction"}'::jsonb,
        '{}'::jsonb
      ) $$,
-  'SERVICE_ROLE_ONLY',
+  '42501',
   'clients cannot call apply_game_action directly'
 );
 

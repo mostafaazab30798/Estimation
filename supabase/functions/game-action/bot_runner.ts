@@ -95,22 +95,21 @@ export async function runServerBotTurns(
     }
 
     const commitRow = commit as Record<string, unknown>;
+    const botSeq = Number(commitRow.seq ?? current.actionSeq + 1);
     const publicState = commitRow.publicState as Record<string, unknown> | undefined;
     if (publicState) {
-      lastPublicState = publicState;
-      await broadcast(current.roomId, sanitizePublicState(publicState));
+      lastPublicState = { ...sanitizePublicState(publicState), actionSeq: botSeq };
+      await broadcast(current.roomId, lastPublicState);
     }
 
-    seq = Number(commitRow.seq ?? current.actionSeq);
-    const reloaded = await loadAuthorityState(serviceClient, current.roomId);
-    if (!reloaded) break;
+    seq = botSeq;
     current = {
-      roomId: reloaded.roomId,
-      gameType: reloaded.gameType,
-      hostId: reloaded.hostId,
-      actionSeq: reloaded.actionSeq,
-      maxPlayers: reloaded.maxPlayers,
-      state: reloaded.state,
+      roomId: current.roomId,
+      gameType: current.gameType,
+      hostId: current.hostId,
+      actionSeq: botSeq,
+      maxPlayers: current.maxPlayers,
+      state: reduceResult.nextPublicState as unknown as Record<string, unknown>,
     };
 
     if (isTerminalPhase(current.state)) break;
@@ -124,13 +123,19 @@ function planBotActionForMode(
   rawState: Record<string, unknown>,
 ) {
   if (gameType === "kotchina" || gameType === "estimation") {
-    return planEstimationBotAction(rawState as GameState & { botPlayerIds?: string[] });
+    return planEstimationBotAction(
+      rawState as unknown as GameState & { botPlayerIds?: string[] },
+    );
   }
   if (gameType === "ninety_nine" || gameType === "99") {
-    return planNinetyNineBotAction(rawState as Parameters<typeof planNinetyNineBotAction>[0]);
+    return planNinetyNineBotAction(
+      rawState as unknown as Parameters<typeof planNinetyNineBotAction>[0],
+    );
   }
   if (gameType === "basra") {
-    return planBasraBotAction(rawState as Parameters<typeof planBasraBotAction>[0]);
+    return planBasraBotAction(
+      rawState as unknown as Parameters<typeof planBasraBotAction>[0],
+    );
   }
   return null;
 }

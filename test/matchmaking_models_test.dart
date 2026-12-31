@@ -108,7 +108,8 @@ void main() {
       );
     });
 
-    test('stable seat order keeps host first and breaks timestamp ties by id', () {
+    test('stable seat order keeps host first and breaks timestamp ties by id',
+        () {
       final joined = DateTime.utc(2026, 8, 28);
       final guestB = _player('b', joinedAt: joined);
       final guestA = _player('a', joinedAt: joined);
@@ -146,14 +147,35 @@ void main() {
         'has_active_membership': true,
         'active_on_another_device': false,
         'recovery_available': true,
-        'grace_ends_at':
-            DateTime.now().toUtc().add(const Duration(minutes: 4)).toIso8601String(),
+        'grace_ends_at': DateTime.now()
+            .toUtc()
+            .add(const Duration(minutes: 4))
+            .toIso8601String(),
         'room_id': 'room-id',
         'room_status': 'playing',
       });
 
       expect(status.canReturnToOngoingGame, isTrue);
       expect(status.remainingBlock().inMinutes, greaterThanOrEqualTo(3));
+    });
+
+    test('bot-filled empty room exposes the one-minute termination state', () {
+      final status = OnlinePlayStatus.fromJson({
+        'can_join_new_online': false,
+        'has_active_membership': true,
+        'recovery_available': true,
+        'empty_room_termination_pending': true,
+        'grace_ends_at': DateTime.now()
+            .toUtc()
+            .add(const Duration(seconds: 55))
+            .toIso8601String(),
+        'room_id': 'room-id',
+        'room_status': 'playing',
+      });
+
+      expect(status.emptyRoomTerminationPending, isTrue);
+      expect(status.canReturnToOngoingGame, isTrue);
+      expect(status.remainingBlock().inSeconds, inInclusiveRange(53, 55));
     });
   });
 }

@@ -119,14 +119,12 @@ select is(
   'get_my_hand_cards returns own hand only'
 );
 
-select throws_ok(
-  $$ select public.save_player_hand(
-       'aaaaaaaa-bbbb-cccc-dddd-000000000001'::uuid,
-       tests.get_supabase_uid('alice'),
-       '[]'::jsonb
-     ) $$,
-  'NOT_HOST',
-  'non-host cannot save opponent hand'
+select ok(
+  not has_function_privilege(
+    'public.save_player_hand(uuid, uuid, jsonb)',
+    'EXECUTE'
+  ),
+  'authenticated user cannot execute retired save_player_hand RPC'
 );
 
 -- Clients must not have EXECUTE on the stats RPC (revoked in 202608310005).
@@ -177,20 +175,20 @@ select is(
 
 -- ─── Host (Alice) ────────────────────────────────────────────────────────────
 
-select isnt_empty(
-  $$ select public.get_room_private_hands_for_host(
-       'aaaaaaaa-bbbb-cccc-dddd-000000000001'::uuid
-     )::text $$,
-  'host can load all private hands for promotion'
+select ok(
+  not has_function_privilege(
+    'public.get_room_private_hands_for_host(uuid)',
+    'EXECUTE'
+  ),
+  'authenticated host cannot execute retired get_room_private_hands_for_host RPC'
 );
 
 select ok(
-  (
-    select public.get_room_private_hands_for_host(
-      'aaaaaaaa-bbbb-cccc-dddd-000000000001'::uuid
-    )->>(tests.get_supabase_uid('bob')::text)
-  ) is not null,
-  'host recovery includes member hand'
+  not has_function_privilege(
+    'public.save_game_state(uuid, jsonb)',
+    'EXECUTE'
+  ),
+  'authenticated host cannot execute retired save_game_state RPC'
 );
 
 select * from finish();

@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import '../../core/models/game_state.dart';
+import '../../services/device_performance_service.dart';
 
 class GameBackground extends StatefulWidget {
   final GamePhase phase;
@@ -34,7 +35,20 @@ class _GameBackgroundState extends State<GameBackground>
     _particleCtrl = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 24),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shouldAnimate =
+        !DevicePerformanceService.instance.isLowSpecDevice &&
+            !MediaQuery.disableAnimationsOf(context);
+    if (shouldAnimate && !_particleCtrl.isAnimating) {
+      _particleCtrl.repeat();
+    } else if (!shouldAnimate && _particleCtrl.isAnimating) {
+      _particleCtrl.stop();
+    }
   }
 
   @override

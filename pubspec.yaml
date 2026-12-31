@@ -1,7 +1,7 @@
 name: estimation
 description: "سهرة ورق — لعبة ورق تنافسية للشبكة المحلية"
 publish_to: 'none'
-version: 1.13.0+25
+version: 1.14.0+26
 environment:
   sdk: ^3.5.0
 
@@ -11,12 +11,10 @@ dependencies:
   provider: ^6.1.2
   google_fonts: ^8.2.1
   uuid: ^4.4.0
-  playing_cards_ui: ^0.5.3+13
   shared_preferences: ^2.3.0
   supabase_flutter: ^2.5.0
   google_sign_in: ^7.2.0
   delightful_toast: ^1.1.0
-  heroine: ^0.7.2
   flutter_animate: ^4.5.2
   audioplayers: ^6.1.0
   image_picker: ^1.1.2
@@ -40,29 +38,27 @@ dev_dependencies:
   image: ^4.8.0
 
 flutter:
+  default-flavor: prod
   uses-material-design: true
   assets:
-    - assets/cards.png
-    - assets/back.png
-    - assets/poker.png
-    - assets/99.png
-    - assets/estimation.png
-    - assets/basra.png
+    - config/
+    - assets/back.webp
+    - assets/99.webp
+    - assets/estimation.webp
+    - assets/basra.webp
     - assets/ranks/
     - assets/audio/
     - assets/theme_1/
     - assets/theme_2/
     - assets/theme_3/
     - assets/theme_4/
-    - assets/wallpapers/w1.jpg
-    - assets/wallpapers/w2.jpg
-    - assets/wallpapers/login-wall.png
+    - assets/wallpapers/w1.webp
+    - assets/wallpapers/w2.webp
+    - assets/wallpapers/login-wall.webp
     - assets/avatars/
-    - assets/p1.png
-    - assets/google.png
-    - assets/logo.png
-    - assets/login.png
-    - assets/fonts/
+    - assets/google.webp
+    - assets/logo.webp
+    - assets/login.webp
 
   fonts:
     - family: Tajawal
@@ -78,34 +74,6 @@ flutter:
         - asset: assets/fonts/Tajawal-Regular.ttf
           weight: 800
         - asset: assets/fonts/Tajawal-Regular.ttf
-          weight: 900
-    - family: CooperArabic
-      fonts:
-        - asset: assets/fonts/CooperArabic.ttf
-          weight: 400
-        - asset: assets/fonts/CooperArabic.ttf
-          weight: 500
-        - asset: assets/fonts/CooperArabic.ttf
-          weight: 600
-        - asset: assets/fonts/CooperArabic.ttf
-          weight: 700
-        - asset: assets/fonts/CooperArabic.ttf
-          weight: 800
-        - asset: assets/fonts/CooperArabic.ttf
-          weight: 900
-    - family: Cooper Arabic
-      fonts:
-        - asset: assets/fonts/CooperArabic.ttf
-          weight: 400
-        - asset: assets/fonts/CooperArabic.ttf
-          weight: 500
-        - asset: assets/fonts/CooperArabic.ttf
-          weight: 600
-        - asset: assets/fonts/CooperArabic.ttf
-          weight: 700
-        - asset: assets/fonts/CooperArabic.ttf
-          weight: 800
-        - asset: assets/fonts/CooperArabic.ttf
           weight: 900
     - family: DGGhayaty
       fonts:
@@ -128,12 +96,12 @@ flutter_launcher_icons:
   android: "launcher_icon"
   ios: true
   remove_alpha_ios: true
-  image_path: "assets/logo.png"
+  image_path: "assets/logo.webp"
   min_sdk_android: 21
   adaptive_icon_background: "#1A0B3D"
-  adaptive_icon_foreground: "assets/logo.png"
+  adaptive_icon_foreground: "assets/logo.webp"
   web:
     generate: true
-    image_path: "assets/logo.png"
+    image_path: "assets/logo.webp"
     background_color: "#1A0B3D"
     theme_color: "#1A0B3D"

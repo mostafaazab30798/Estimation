@@ -954,7 +954,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             // Atmospheric background
             Positioned.fill(
               child: Image.asset(
-                'assets/wallpapers/w1.jpg',
+                'assets/wallpapers/w1.webp',
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => Container(
                   decoration:

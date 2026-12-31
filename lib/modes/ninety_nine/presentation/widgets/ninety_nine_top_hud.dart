@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:estimation/core/utils/game_layout_metrics.dart';
 import 'package:estimation/theme/app_theme.dart';
 import 'package:estimation/widgets/hud/split_hud_panel.dart';
-import 'package:estimation/widgets/performance_blur.dart';
 import 'package:estimation/modes/ninety_nine/presentation/dialogs/ninety_nine_game_guide_dialog.dart';
 import 'package:estimation/modes/ninety_nine/presentation/providers/ninety_nine_game_provider.dart';
 import 'package:estimation/core/icons/app_icons.dart';
@@ -54,35 +53,25 @@ class NinetyNineTopHud extends StatelessWidget {
           return _buildTabletSplit(context, phaseColor, layout);
         }
 
-        return PerformanceBlur(
-          borderRadius: BorderRadius.circular(22),
-          sigmaX: 14,
-          sigmaY: 14,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 500),
-            curve: Curves.easeOut,
+        return RepaintBoundary(
+          child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [Color(0xCC2A4560), Color(0xCC1D3348)],
+                colors: [Color(0xEE2A4560), Color(0xEE1A2E42)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(22),
               border: Border.all(
-                color: AppTheme.steelBlue.withValues(alpha: 0.15),
+                color: AppTheme.steelBlue.withValues(alpha: 0.18),
                 width: 1.0,
               ),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.3),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
-                ),
-                BoxShadow(
-                  color: phaseColor.withValues(alpha: 0.06),
-                  blurRadius: 24,
-                  spreadRadius: 2,
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),

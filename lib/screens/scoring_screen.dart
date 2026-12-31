@@ -2,9 +2,12 @@
 //
 // End-of-round score display.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../core/models/game_state.dart';
 import '../core/models/comeback_event.dart';
+import '../core/utils/wallpaper_precache.dart';
 import '../core/utils/game_layout_metrics.dart';
 import '../core/widgets/leave_game_dialog.dart';
 import '../core/widgets/player_avatar.dart';
@@ -43,8 +46,9 @@ class _ScoringScreenState extends State<ScoringScreen> with SingleTickerProvider
   late final RoundAdvanceTimer _advanceTimer;
   bool _showPerfectEstimate = false;
   ComebackEvent? _activeComeback;
-  int _secondsRemaining = _autoAdvanceDelay.inSeconds;
-  double _advanceProgress = 0;
+  final ValueNotifier<({int seconds, double progress})> _countdown =
+      ValueNotifier((seconds: _autoAdvanceDelay.inSeconds, progress: 0.0));
+  Timer? _backupAdvanceTimer;
   bool _advanceTriggered = false;
 
   bool get _celebrationActive =>
@@ -77,10 +81,11 @@ class _ScoringScreenState extends State<ScoringScreen> with SingleTickerProvider
       duration: _autoAdvanceDelay,
       onTick: (seconds) {
         if (!mounted) return;
-        setState(() {
-          _secondsRemaining = seconds;
-          _advanceProgress = _advanceTimer.progress;
-        });
+        final next = (seconds: seconds, progress: _advanceTimer.progress);
+        if (next.seconds != _countdown.value.seconds ||
+            (next.progress - _countdown.value.progress).abs() > 0.02) {
+          _countdown.value = next;
+        }
       },
       onComplete: _handleAutoAdvance,
     );
@@ -121,6 +126,11 @@ class _ScoringScreenState extends State<ScoringScreen> with SingleTickerProvider
     _advanceTriggered = true;
     if (widget.provider.isHost) {
       widget.provider.nextRound();
+    } else if (widget.provider.usesServerAuthorityOnline) {
+      // Server authority lets any seat advance if the host is gone.
+      _backupAdvanceTimer = Timer(const Duration(milliseconds: 1500), () {
+        if (mounted) widget.provider.nextRound();
+      });
     }
   }
 
@@ -140,6 +150,8 @@ class _ScoringScreenState extends State<ScoringScreen> with SingleTickerProvider
   @override
   void dispose() {
     _advanceTimer.cancel();
+    _backupAdvanceTimer?.cancel();
+    _countdown.dispose();
     _entrance.dispose();
     super.dispose();
   }
@@ -246,18 +258,21 @@ class _ScoringScreenState extends State<ScoringScreen> with SingleTickerProvider
 
     final actionSection = FadeTransition(
       opacity: _headerFade,
-      child: provider.isHost
-          ? _PrimaryActionButton(
-              label: state.isMatchOver ? 'إنهاء اللعبة' : 'الجولة التالية',
-              isFinal: state.isMatchOver,
-              secondsRemaining: _secondsRemaining,
-              progress: _advanceProgress,
-              onPressed: _handleManualAdvance,
-            )
-          : _WaitingForHostChip(
-              secondsRemaining: _secondsRemaining,
-              progress: _advanceProgress,
-            ),
+      child: ValueListenableBuilder<({int seconds, double progress})>(
+        valueListenable: _countdown,
+        builder: (context, value, _) => provider.isHost
+            ? _PrimaryActionButton(
+                label: state.isMatchOver ? 'إنهاء اللعبة' : 'الجولة التالية',
+                isFinal: state.isMatchOver,
+                secondsRemaining: value.seconds,
+                progress: value.progress,
+                onPressed: _handleManualAdvance,
+              )
+            : _WaitingForHostChip(
+                secondsRemaining: value.seconds,
+                progress: value.progress,
+              ),
+      ),
     );
 
     Widget buildBody(BoxConstraints constraints) {
@@ -374,8 +389,9 @@ class _ScoringScreenState extends State<ScoringScreen> with SingleTickerProvider
           children: [
             // Background Wallpaper
             Positioned.fill(
-              child: Image.asset(
-                'assets/wallpapers/w2.jpg',
+              child: Image(
+                image: WallpaperPrecache.wallpaperProvider(
+                    WallpaperPrecache.modeHome, context),
                 fit: BoxFit.cover,
                 alignment: Alignment.center,
                 filterQuality: FilterQuality.medium,

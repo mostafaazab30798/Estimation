@@ -74,42 +74,42 @@ class ProfileService {
     PresetAvatar(
       id: 'preset:bear',
       label: 'الدب',
-      assetPath: 'assets/avatars/bear.png',
+      assetPath: 'assets/avatars/bear.webp',
     ),
     PresetAvatar(
       id: 'preset:cat',
       label: 'القط',
-      assetPath: 'assets/avatars/cat.png',
+      assetPath: 'assets/avatars/cat.webp',
     ),
     PresetAvatar(
       id: 'preset:chicken',
       label: 'الدجاجة',
-      assetPath: 'assets/avatars/chicken.png',
+      assetPath: 'assets/avatars/chicken.webp',
     ),
     PresetAvatar(
       id: 'preset:duck',
       label: 'البطة',
-      assetPath: 'assets/avatars/duck.png',
+      assetPath: 'assets/avatars/duck.webp',
     ),
     PresetAvatar(
       id: 'preset:meerkat',
       label: 'الميركات',
-      assetPath: 'assets/avatars/meerkat.png',
+      assetPath: 'assets/avatars/meerkat.webp',
     ),
     PresetAvatar(
       id: 'preset:panda',
       label: 'الباندا',
-      assetPath: 'assets/avatars/panda.png',
+      assetPath: 'assets/avatars/panda.webp',
     ),
     PresetAvatar(
       id: 'preset:penguin',
       label: 'البطريق',
-      assetPath: 'assets/avatars/penguin.png',
+      assetPath: 'assets/avatars/penguin.webp',
     ),
     PresetAvatar(
       id: 'preset:rabbit',
       label: 'الأرنب',
-      assetPath: 'assets/avatars/rabbit.png',
+      assetPath: 'assets/avatars/rabbit.webp',
     ),
   ];
 

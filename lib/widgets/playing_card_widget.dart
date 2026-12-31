@@ -42,15 +42,10 @@ class PlayingCardWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: playable && !dimmed ? onTap : null,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+    final content = RepaintBoundary(
+      child: SizedBox(
         width: width,
         height: height,
-        transform: selected
-            ? Matrix4.translationValues(0, -14, 0)
-            : Matrix4.identity(),
         child: Stack(
           children: [
             _buildCardContent(context),
@@ -66,8 +61,8 @@ class PlayingCardWidget extends StatelessWidget {
                     boxShadow: [
                       BoxShadow(
                         color: AppTheme.gold.withValues(alpha: 0.4),
-                        blurRadius: 20,
-                        spreadRadius: 4,
+                        blurRadius: 16,
+                        spreadRadius: 2,
                       ),
                     ],
                   ),
@@ -99,6 +94,16 @@ class PlayingCardWidget extends StatelessWidget {
         ),
       ),
     );
+
+    return GestureDetector(
+      onTap: playable && !dimmed ? onTap : null,
+      child: selected
+          ? Transform.translate(
+              offset: const Offset(0, -14),
+              child: content,
+            )
+          : content,
+    );
   }
 
   Widget _buildCardContent(BuildContext context) {
@@ -118,7 +123,7 @@ class PlayingCardWidget extends StatelessWidget {
     }
     final showBack = faceDown || card == null;
     final imagePath =
-        showBack ? 'assets/back.png' : getCardAssetPath(card, theme);
+        showBack ? 'assets/back.webp' : getCardAssetPath(card, theme);
 
     // Fix #6: cacheWidth / cacheHeight tells Flutter's image cache to decode
     // the PNG at the widget's actual pixel size, not at the full PNG resolution.

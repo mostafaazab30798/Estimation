@@ -12,6 +12,8 @@ class BasraGameClient {
   RealtimeChannel? _channel;
 
   void Function(BasraGameState)? onStateUpdate;
+  void Function(BasraGameState state, int? actionSeq)?
+      onAuthoritativeStateUpdate;
   final void Function(String) onError;
   final void Function(Map<String, dynamic> reactionData)? onReaction;
 
@@ -20,6 +22,7 @@ class BasraGameClient {
 
   BasraGameClient({
     this.onStateUpdate,
+    this.onAuthoritativeStateUpdate,
     required this.onError,
     this.onReaction,
   });
@@ -84,7 +87,8 @@ class BasraGameClient {
           sendAction(ActionType.requestStateSync);
           debugPrint('[BasraClient] Subscribed, sent joinRequest');
         } else if (status == RealtimeSubscribeStatus.closed) {
-          onError('انقطع الاتصال بالمضيف');
+          debugPrint(
+              '[BasraClient] Channel closed — waiting for Supabase auto-reconnect');
         } else if (status == RealtimeSubscribeStatus.channelError) {
           debugPrint('[BasraClient] Channel error (will auto-retry): $error');
         }
@@ -103,8 +107,13 @@ class BasraGameClient {
 
       if (!json.containsKey('players') || json['players'] == null) return;
 
+      final actionSeq = (json['actionSeq'] as num?)?.toInt();
       final state = BasraGameState.fromJson(json);
-      onStateUpdate?.call(state);
+      if (onAuthoritativeStateUpdate != null) {
+        onAuthoritativeStateUpdate!(state, actionSeq);
+      } else {
+        onStateUpdate?.call(state);
+      }
     } catch (e, st) {
       debugPrint('[BasraClient] State parse error: $e\n$st');
     }

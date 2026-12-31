@@ -11,6 +11,7 @@ import {
   isInitialTableForbidden,
   isJack,
   isKing,
+  isProxyBotSeat,
   isQueen,
   isSevenOfDiamonds,
   isTenOfDiamonds,
@@ -18,9 +19,11 @@ import {
   resolveActingPlayerId,
   shuffle,
 } from "./cards.ts";
+import { planBasraBotAction } from "./basra_bot.ts";
 import { Card, ReduceInput, ReduceResult, cloneState, errResult } from "./types.ts";
 
 const K_MATCH_TARGET = 121;
+const TURN_DURATION_SECONDS_BASRA = 45;
 const K_HAND_SIZE = 4;
 const K_TABLE_SIZE = 4;
 const K_MAJORITY_THRESHOLD = 27;
@@ -91,30 +94,40 @@ interface BasraState {
   lastRoundAwardedFinalTable: boolean;
   lastRoundWasTwentySixTie: boolean;
   deckCount?: number;
+  botPlayerIds?: string[];
+  turnDurationSeconds?: number;
+  turnDeadlineEpochMs?: number | null;
+  scoringDeadlineEpochMs?: number | null;
+}
+
+function intOr(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isInteger(value)
+    ? value
+    : fallback;
 }
 
 function normalizeState(raw: Record<string, unknown>): BasraState {
-  const s = cloneState(raw) as BasraState;
-  s.deck = s.deck ?? [];
-  s.tableCards = s.tableCards ?? [];
-  s.players = s.players ?? [];
-  s.currentPlayerIndex = s.currentPlayerIndex ?? 0;
-  s.dealerPlayerIndex = s.dealerPlayerIndex ?? 0;
-  s.currentRoundNumber = s.currentRoundNumber ?? 1;
-  s.carriedMajorityPoints = s.carriedMajorityPoints ?? 0;
+  const s = cloneState(raw as unknown as BasraState);
+  s.deck = Array.isArray(s.deck) ? s.deck : [];
+  s.tableCards = Array.isArray(s.tableCards) ? s.tableCards : [];
+  s.players = Array.isArray(s.players) ? s.players : [];
+  s.currentPlayerIndex = Math.max(0, intOr(s.currentPlayerIndex, 0));
+  s.dealerPlayerIndex = Math.max(0, intOr(s.dealerPlayerIndex, 0));
+  s.currentRoundNumber = Math.max(1, intOr(s.currentRoundNumber, 1));
+  s.carriedMajorityPoints = Math.max(0, intOr(s.carriedMajorityPoints, 0));
   s.phase = (s.phase ?? "waiting") as Phase;
   s.hostId = s.hostId ?? "";
   s.cardTheme = s.cardTheme ?? "theme_1";
-  s.lastRoundScores = s.lastRoundScores ?? [];
-  s.lastRoundAwardedFinalTable = s.lastRoundAwardedFinalTable ?? false;
-  s.lastRoundWasTwentySixTie = s.lastRoundWasTwentySixTie ?? false;
+  s.lastRoundScores = Array.isArray(s.lastRoundScores) ? s.lastRoundScores : [];
+  s.lastRoundAwardedFinalTable = Boolean(s.lastRoundAwardedFinalTable);
+  s.lastRoundWasTwentySixTie = Boolean(s.lastRoundWasTwentySixTie);
   for (const p of s.players) {
-    p.hand = p.hand ?? [];
-    p.capturedCards = p.capturedCards ?? [];
-    p.isBot = p.isBot ?? false;
-    p.totalScore = p.totalScore ?? 0;
-    p.roundScore = p.roundScore ?? 0;
-    p.basraCount = p.basraCount ?? 0;
+    p.hand = Array.isArray(p.hand) ? p.hand : [];
+    p.capturedCards = Array.isArray(p.capturedCards) ? p.capturedCards : [];
+    p.isBot = Boolean(p.isBot);
+    p.totalScore = intOr(p.totalScore, 0);
+    p.roundScore = intOr(p.roundScore, 0);
+    p.basraCount = intOr(p.basraCount, 0);
   }
   return s;
 }
@@ -506,6 +519,13 @@ function ensureBots(state: BasraState, maxPlayers: number): void {
 }
 
 function ok(state: BasraState): ReduceResult {
+  state.turnDurationSeconds = TURN_DURATION_SECONDS_BASRA;
+  state.turnDeadlineEpochMs = state.phase === "playing"
+    ? Date.now() + TURN_DURATION_SECONDS_BASRA * 1000
+    : null;
+  state.scoringDeadlineEpochMs = state.phase === "roundFinished"
+    ? Date.now() + 6000
+    : null;
   return {
     ok: true,
     nextPublicState: state as unknown as ReduceInput["ctx"]["state"],
@@ -524,6 +544,9 @@ export function reduceBasra(input: ReduceInput): ReduceResult {
     case "requestStateSync":
       return { ok: true, ephemeral: { type: "requestStateSync", playerId: actorUid } };
 
+    case "processBots":
+      return ok(state);
+
     case "sendReaction":
     case "triggerEarthquake":
       return { ok: true, ephemeral: { type: action, playerId: actorUid, ...payload } };
@@ -541,13 +564,44 @@ export function reduceBasra(input: ReduceInput): ReduceResult {
       return ok(state);
     }
 
-    case "nextRound":
-      if (!isHost || state.phase !== "roundFinished") {
+    case "timeoutTurn": {
+      if (state.phase !== "playing") return errResult("WRONG_PHASE");
+      const deadline = Number(state.turnDeadlineEpochMs ?? 0);
+      if (deadline <= 0 || Date.now() + 250 < deadline) {
+        return errResult("TURN_NOT_EXPIRED");
+      }
+      const cur = state.players[state.currentPlayerIndex];
+      if (!cur || cur.hand.length === 0) return errResult("TIMEOUT_REJECTED");
+      const botLike = {
+        ...state,
+        players: state.players.map((p, i) => ({
+          ...p,
+          isBot: i === state.currentPlayerIndex ? true : p.isBot,
+        })),
+      };
+      const planned = planBasraBotAction(botLike);
+      const chosen = (planned?.payload?.card as Card | undefined) ?? cur.hand[0];
+      if (!chosen || !playCard(state, cur.id, chosen)) {
+        return errResult("TIMEOUT_REJECTED");
+      }
+      return ok(state);
+    }
+
+    case "nextRound": {
+      if (state.phase !== "roundFinished") {
         return errResult("INVALID_NEXT_ROUND");
+      }
+      const scoringDeadline = Number(state.scoringDeadlineEpochMs ?? 0);
+      const hostIsBot = Boolean(ctx.hostId && isProxyBotSeat(state, ctx.hostId));
+      const deadlineElapsed = scoringDeadline > 0 &&
+        Date.now() + 250 >= scoringDeadline;
+      if (!isHost && !hostIsBot && !deadlineElapsed) {
+        return errResult("HOST_ONLY");
       }
       state.currentRoundNumber += 1;
       initializeRound(state);
       return ok(state);
+    }
 
     case "changeTheme":
       if (!isHost) return errResult("HOST_ONLY");

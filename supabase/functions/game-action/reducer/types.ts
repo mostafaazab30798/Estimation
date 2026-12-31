@@ -2,6 +2,7 @@
 
 export type GamePhase =
   | "lobby"
+  | "waiting"
   | "dealing"
   | "voidCheck"
   | "dashCall"
@@ -66,6 +67,7 @@ export interface GameState {
   voidRedealRejections: string[];
   turnDurationSeconds: number;
   turnDeadlineEpochMs?: number | null;
+  scoringDeadlineEpochMs?: number | null;
   cardTheme: string;
   botPlayerIds?: string[];
 }
@@ -97,8 +99,8 @@ export interface ReduceInput {
 
 export type Reducer = (input: ReduceInput) => ReduceResult;
 
-export function cloneState(state: GameState): GameState {
-  return JSON.parse(JSON.stringify(state)) as GameState;
+export function cloneState<T>(state: T): T {
+  return JSON.parse(JSON.stringify(state)) as T;
 }
 
 export function playerById(state: GameState, id: string): Player {

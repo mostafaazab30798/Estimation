@@ -1,11 +1,11 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shimmer/shimmer.dart';
 
 import '../../theme/app_theme.dart';
+import '../../widgets/performance_blur.dart';
 
 enum GoogleSignInButtonVariant { login, dark }
 
@@ -201,14 +201,12 @@ class _GoogleSignInButtonState extends State<GoogleSignInButton>
 
         final trackRadius = _trackHeight / 2;
 
-        return ClipRRect(
+        return PerformanceBlur(
           borderRadius: BorderRadius.circular(trackRadius),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(
-              sigmaX: _isLogin ? 10 : 12,
-              sigmaY: _isLogin ? 10 : 12,
-            ),
-            child: Container(
+          sigmaX: _isLogin ? 10 : 12,
+          sigmaY: _isLogin ? 10 : 12,
+          fallbackColor: _trackColor,
+          child: Container(
               height: _trackHeight,
               width: _trackWidth,
               decoration: BoxDecoration(
@@ -276,7 +274,6 @@ class _GoogleSignInButtonState extends State<GoogleSignInButton>
                 ],
               ),
             ),
-          ),
         );
       },
     );
@@ -335,7 +332,7 @@ class _Thumb extends StatelessWidget {
           child: Padding(
             padding: EdgeInsets.all(compact ? 9 : 11),
             child: Image.asset(
-              'assets/google.png',
+              'assets/google.webp',
               fit: BoxFit.contain,
               filterQuality: FilterQuality.high,
             ),

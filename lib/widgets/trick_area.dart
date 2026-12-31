@@ -53,23 +53,33 @@ class _TrickAreaState extends State<TrickArea>
   // ValueNotifier bundles all 3 sweep fields; no setState needed.
   final _sweepState = ValueNotifier<_SweepState>(_SweepState.empty);
   List<TrickCard> _trickCache = [];
+  final Set<String> _announcedCardIds = {};
   final GlobalKey _trickAreaKey = GlobalKey();
 
   // Native animation controller for the pile-fly Phase 3.
   late final AnimationController _sweepCtrl;
+  late final CurvedAnimation _sweepCurve;
 
   @override
   void initState() {
     super.initState();
     _trickCache = List.from(widget.state.currentTrick);
+    for (final tc in widget.state.currentTrick) {
+      _announcedCardIds.add(tc.card.id);
+    }
     _sweepCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 650),
+    );
+    _sweepCurve = CurvedAnimation(
+      parent: _sweepCtrl,
+      curve: Curves.easeOutCubic,
     );
   }
 
   @override
   void dispose() {
+    _sweepCurve.dispose();
     _sweepCtrl.dispose();
     _sweepState.dispose();
     super.dispose();
@@ -79,15 +89,26 @@ class _TrickAreaState extends State<TrickArea>
   void didUpdateWidget(TrickArea oldWidget) {
     super.didUpdateWidget(oldWidget);
 
+    if (widget.state.currentTrick.isEmpty) {
+      _announcedCardIds.clear();
+    } else {
+      for (final tc in widget.state.currentTrick) {
+        if (_announcedCardIds.add(tc.card.id) &&
+            !EarthquakeStrikeVisuals.shouldSkipIntro(tc.card.id)) {
+          AudioService.instance.playCard();
+        }
+      }
+    }
+
     List<TrickCard>? completedTrick;
     if (_trickCache.length == 4) {
       completedTrick = List.from(_trickCache);
-    } else if (_trickCache.length == 3 &&
-        widget.state.currentTrick.isEmpty) {
+    } else if (_trickCache.length == 3 && widget.state.currentTrick.isEmpty) {
       // The authoritative reducer resolves the trick atomically. Recover the
       // winning four-card trick so clients that saw only the first three still
       // render the fourth card before collecting the pile.
-      final winner = widget.state.playerBySeat(widget.state.trickLeaderSeatIndex);
+      final winner =
+          widget.state.playerBySeat(widget.state.trickLeaderSeatIndex);
       if (winner.takenTricks.isNotEmpty &&
           winner.takenTricks.last.length == 4) {
         completedTrick = List.from(winner.takenTricks.last);
@@ -135,11 +156,11 @@ class _TrickAreaState extends State<TrickArea>
     final w = screenSize?.width ?? 1.0;
     switch (relSeat) {
       case 0:
-        return Offset(0, h * vertFrac);   // ↓ bottom (me)
+        return Offset(0, h * vertFrac); // ↓ bottom (me)
       case 1:
-        return Offset(w * horizFrac, 0);  // → right
+        return Offset(w * horizFrac, 0); // → right
       case 2:
-        return Offset(0, -h * vertFrac);  // ↑ top
+        return Offset(0, -h * vertFrac); // ↑ top
       case 3:
         return Offset(-w * horizFrac, 0); // ← left
       default:
@@ -149,6 +170,12 @@ class _TrickAreaState extends State<TrickArea>
 
   @override
   Widget build(BuildContext context) {
+    // Recovery can briefly expose the table shell before a complete roster is
+    // available. Rendering no trick is safer than throwing on players.first
+    // and replacing the game with Flutter's error widget.
+    if (widget.state.players.isEmpty) {
+      return const SizedBox.shrink();
+    }
     return ValueListenableBuilder<_SweepState>(
       valueListenable: _sweepState,
       builder: (context, sweep, _) {
@@ -156,8 +183,9 @@ class _TrickAreaState extends State<TrickArea>
         final sweepingTrick = sweep.sweepingTrick;
         final winnerSeat = sweep.winnerSeat;
 
-        final trickToDisplay =
-            isSweeping ? (sweepingTrick ?? widget.state.currentTrick) : widget.state.currentTrick;
+        final trickToDisplay = isSweeping
+            ? (sweepingTrick ?? widget.state.currentTrick)
+            : widget.state.currentTrick;
 
         final played = <int, TrickCard>{};
         for (final tc in trickToDisplay) {
@@ -184,7 +212,7 @@ class _TrickAreaState extends State<TrickArea>
                 Widget animatedCardFor(int relativeSeat) {
                   final absSeat = (mySeat + relativeSeat) % 4;
                   final tc = played[absSeat];
-                  
+
                   Widget cardWidget = _AnimatedCard(
                     trickCard: tc,
                     width: cardW,
@@ -194,7 +222,8 @@ class _TrickAreaState extends State<TrickArea>
 
                   if (tc != null) {
                     final rand = math.Random(tc.card.id.hashCode);
-                    final rotOffset = (rand.nextDouble() * 24 - 12) * math.pi / 180.0;
+                    final rotOffset =
+                        (rand.nextDouble() * 24 - 12) * math.pi / 180.0;
                     final dx = rand.nextDouble() * 20 - 10;
                     final dy = rand.nextDouble() * 20 - 10;
 
@@ -223,125 +252,122 @@ class _TrickAreaState extends State<TrickArea>
                   phase3Target = _relSeatToOffset(relSeat, screenSize);
                 }
 
-            // ── Sweep pile widget (Phase 1 + Phase 2 via flutter_animate) ───
-            Widget buildSweepPile() {
-              Widget sweepingCardFor(int relativeSeat, double dx, double dy) {
-                final absSeat = (mySeat + relativeSeat) % 4;
-                final tc = played[absSeat] ?? played.values.first;
-                final card = _AnimatedCard(
-                  trickCard: tc,
-                  width: cardW,
-                  relativeSeat: relativeSeat,
-                  isSweeping: true,
-                );
-
-                final rand = math.Random(tc.hashCode);
-                final rotOffset =
-                    (rand.nextDouble() * 4 - 2) * math.pi / 180.0;
-                final pileOffsetDx = (rand.nextDouble() * 6 - 3);
-                final pileOffsetDy = (rand.nextDouble() * 6 - 3);
-
-                return card
-                    // Let the fourth card visibly land before collecting.
-                    .animate(delay: 220.ms)
-                    // Phase 1: each card slides to center (200 ms)
-                    .move(
-                      begin: Offset(dx, dy),
-                      end: const Offset(0, 0),
-                      duration: 200.ms,
-                      curve: Curves.easeInOutCubic,
-                    )
-                    // Phase 2: tiny random pile scatter + tilt (instant)
-                    .then()
-                    .move(
-                      end: Offset(pileOffsetDx, pileOffsetDy),
-                      duration: 1.ms,
-                    )
-                    .rotate(
-                      end: rotOffset,
-                      duration: 1.ms,
+                // ── Sweep pile widget (Phase 1 + Phase 2 via flutter_animate) ───
+                Widget buildSweepPile() {
+                  Widget sweepingCardFor(
+                      int relativeSeat, double dx, double dy) {
+                    final absSeat = (mySeat + relativeSeat) % 4;
+                    final tc = played[absSeat] ?? played.values.first;
+                    final card = _AnimatedCard(
+                      trickCard: tc,
+                      width: cardW,
+                      relativeSeat: relativeSeat,
+                      isSweeping: true,
                     );
-              }
 
-              return Stack(
-                alignment: Alignment.center,
-                clipBehavior: Clip.none,
-                children: [
-                  sweepingCardFor(2, 0, -dyOffset),
-                  sweepingCardFor(3, -dxOffset, 0),
-                  sweepingCardFor(1, dxOffset, 0),
-                  sweepingCardFor(0, 0, dyOffset),
-                ],
-              );
-            }
+                    final rand = math.Random(tc.hashCode);
+                    final rotOffset =
+                        (rand.nextDouble() * 4 - 2) * math.pi / 180.0;
+                    final pileOffsetDx = (rand.nextDouble() * 6 - 3);
+                    final pileOffsetDy = (rand.nextDouble() * 6 - 3);
 
-            return SizedBox(
-              key: _trickAreaKey,
-              width: size,
-              height: size,
-              child: Stack(
-                alignment: Alignment.center,
-                clipBehavior: Clip.none,
-                children: [
-                  // Cards — normal play OR sweep
-                  if (!isSweeping)
-                    Stack(
-                      alignment: Alignment.center,
-                      clipBehavior: Clip.none,
-                      children: [
-                        Positioned(
-                            top: size * 0.02, child: animatedCardFor(2)),
-                        Positioned(
-                            left: size * 0.02, child: animatedCardFor(3)),
-                        Positioned(
-                            right: size * 0.02, child: animatedCardFor(1)),
-                        Positioned(
-                            bottom: size * 0.02, child: animatedCardFor(0)),
-                      ],
-                    )
-                  else
-                    // Phase 3: AnimationController drives the pile to the winner.
-                    // We use a CurvedAnimation + AnimatedBuilder so we own every
-                    // pixel of dx and dy — no flutter_animate involved here.
-                    AnimatedBuilder(
-                      animation: _sweepCtrl,
-                      builder: (ctx, child) {
-                        final curve = CurvedAnimation(
-                          parent: _sweepCtrl,
-                          curve: Curves.easeOutCubic,
+                    return card
+                        // Let the fourth card visibly land before collecting.
+                        .animate(delay: 220.ms)
+                        // Phase 1: each card slides to center (200 ms)
+                        .move(
+                          begin: Offset(dx, dy),
+                          end: const Offset(0, 0),
+                          duration: 200.ms,
+                          curve: Curves.easeInOutCubic,
+                        )
+                        // Phase 2: tiny random pile scatter + tilt (instant)
+                        .then()
+                        .move(
+                          end: Offset(pileOffsetDx, pileOffsetDy),
+                          duration: 1.ms,
+                        )
+                        .rotate(
+                          end: rotOffset,
+                          duration: 1.ms,
                         );
-                        final t = curve.value;
+                  }
 
-                        // Translate the pile toward the winner
-                        final dx = phase3Target.dx * t;
-                        final dy = phase3Target.dy * t;
+                  return Stack(
+                    alignment: Alignment.center,
+                    clipBehavior: Clip.none,
+                    children: [
+                      sweepingCardFor(2, 0, -dyOffset),
+                      sweepingCardFor(3, -dxOffset, 0),
+                      sweepingCardFor(1, dxOffset, 0),
+                      sweepingCardFor(0, 0, dyOffset),
+                    ],
+                  );
+                }
 
-                        // Subtle rotation and scale during flight
-                        final rotation = t * 10 * math.pi / 180.0;
-                        final scale = 1.0 - 0.15 * t;
+                return SizedBox(
+                  key: _trickAreaKey,
+                  width: size,
+                  height: size,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    clipBehavior: Clip.none,
+                    children: [
+                      // Cards — normal play OR sweep
+                      if (!isSweeping)
+                        Stack(
+                          alignment: Alignment.center,
+                          clipBehavior: Clip.none,
+                          children: [
+                            Positioned(
+                                top: size * 0.02, child: animatedCardFor(2)),
+                            Positioned(
+                                left: size * 0.02, child: animatedCardFor(3)),
+                            Positioned(
+                                right: size * 0.02, child: animatedCardFor(1)),
+                            Positioned(
+                                bottom: size * 0.02, child: animatedCardFor(0)),
+                          ],
+                        )
+                      else
+                        // Phase 3: AnimationController drives the pile to the winner.
+                        // We use a CurvedAnimation + AnimatedBuilder so we own every
+                        // pixel of dx and dy — no flutter_animate involved here.
+                        AnimatedBuilder(
+                          animation: _sweepCurve,
+                          builder: (ctx, child) {
+                            final t = _sweepCurve.value;
 
-                        return Transform.translate(
-                          offset: Offset(dx, dy),
-                          child: Transform.rotate(
-                            angle: rotation,
-                            alignment: Alignment.center,
-                            child: Transform.scale(
-                              scale: scale,
-                              alignment: Alignment.center,
-                              child: child,
-                            ),
-                          ),
-                        );
-                      },
-                      child: buildSweepPile(),
-                    ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
-    );
+                            // Translate the pile toward the winner
+                            final dx = phase3Target.dx * t;
+                            final dy = phase3Target.dy * t;
+
+                            // Subtle rotation and scale during flight
+                            final rotation = t * 10 * math.pi / 180.0;
+                            final scale = 1.0 - 0.15 * t;
+
+                            return Transform.translate(
+                              offset: Offset(dx, dy),
+                              child: Transform.rotate(
+                                angle: rotation,
+                                alignment: Alignment.center,
+                                child: Transform.scale(
+                                  scale: scale,
+                                  alignment: Alignment.center,
+                                  child: child,
+                                ),
+                              ),
+                            );
+                          },
+                          child: buildSweepPile(),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        );
       },
     );
   }
@@ -392,9 +418,6 @@ class _AnimatedCard extends StatelessWidget {
       tween: Tween(begin: 0.0, end: 1.0),
       duration: const Duration(milliseconds: 300),
       curve: Curves.easeOutCubic,
-      onEnd: () {
-        AudioService.instance.playCard();
-      },
       builder: (context, val, child) {
         double dx = 0;
         double dy = 0;

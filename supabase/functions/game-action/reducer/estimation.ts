@@ -27,6 +27,13 @@ const K_MATCH_END_SCORE = 50;
 const MAX_PLAYERS = 4;
 const TURN_DURATION_SECONDS = 60;
 
+// Reducer helpers mutate state in place. Keeping the post-mutation read behind
+// a function prevents TypeScript from incorrectly retaining the switch branch
+// narrowing from before that mutation.
+function phaseIs(state: GameState, phase: GameState["phase"]): boolean {
+  return state.phase === phase;
+}
+
 const SUITS = ["club", "diamond", "heart", "spade"] as const;
 const RANKS = [
   "two",
@@ -172,9 +179,9 @@ function submitDashCall(
   state: GameState,
   playerId: string,
   wantsDashCall: boolean,
-): void {
+): boolean {
   const player = playerById(state, playerId);
-  if (player.seatIndex !== state.currentPlayerSeatIndex) return;
+  if (player.seatIndex !== state.currentPlayerSeatIndex) return false;
 
   if (!state.dashCallPassed.includes(playerId)) {
     state.dashCallPassed.push(playerId);
@@ -202,6 +209,7 @@ function submitDashCall(
     state.currentPlayerSeatIndex = (state.currentPlayerSeatIndex + 1) %
       state.players.length;
   }
+  return true;
 }
 
 function isValidBid(
@@ -505,6 +513,40 @@ function computeAndApplyScores(state: GameState): void {
     p.totalScore += delta;
     deltas[p.id] = delta;
   }
+
+  const playerRecords = state.players.map((p) => {
+    const declared = p.declared ?? 0;
+    const actual = p.actual;
+    const isBidder = p.id === state.bidderPlayerId;
+    const isDashCall = p.isDashCall;
+    const isRisk = p.isRisk;
+    const scoreDelta = deltas[p.id] ?? 0;
+    const isSuccess = isDashCall ? actual === 0 : actual === declared;
+    return {
+      playerId: p.id,
+      playerName: p.name,
+      declared,
+      actual,
+      scoreDelta,
+      totalScoreAfterRound: p.totalScore,
+      isBidder,
+      isDashCall,
+      isRisk,
+      isSuccess,
+    };
+  });
+
+  state.roundHistory = (state.roundHistory ?? []).filter(
+    (r) => (r as Record<string, unknown>)?.roundNumber !== state.roundNumber,
+  );
+  state.roundHistory.push({
+    roundNumber: state.roundNumber,
+    bidderPlayerId: state.bidderPlayerId ?? null,
+    winningBid: state.currentHighBid ? { ...state.currentHighBid } : null,
+    trump: state.trump ?? null,
+    playerRecords,
+  });
+
   state.lastRoundScoreDeltas = deltas;
   state.isDoubleRound = false;
 }
@@ -620,7 +662,7 @@ function applyTurnTimeout(state: GameState): boolean {
   if (state.phase === "auction") {
     const player = playerBySeat(state, state.auctionTurnSeatIndex);
     passBid(state, player.id);
-    if (state.phase === "dealing") doDeal(state);
+    if (phaseIs(state, "dealing")) doDeal(state);
     return true;
   }
   if (state.phase === "declarations") {
@@ -646,7 +688,7 @@ function applyTurnTimeout(state: GameState): boolean {
     legal.sort((a, b) => (RANK_SORT[a.rank] ?? 0) - (RANK_SORT[b.rank] ?? 0));
     if (legal.length === 0) return false;
     const accepted = playCard(state, player.id, legal[0]);
-    if (state.phase === "scoring") computeAndApplyScores(state);
+    if (phaseIs(state, "scoring")) computeAndApplyScores(state);
     return accepted;
   }
   return false;
@@ -663,32 +705,56 @@ function prepareTurnDeadline(state: GameState): void {
   state.turnDeadlineEpochMs = hasActiveTurn
     ? Date.now() + TURN_DURATION_SECONDS * 1000
     : null;
+  state.scoringDeadlineEpochMs = state.phase === "scoring"
+    ? Date.now() + 6000
+    : null;
+}
+
+function intOr(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isInteger(value)
+    ? value
+    : fallback;
 }
 
 function normalizeState(raw: GameState): GameState {
   const s = cloneState(raw);
-  s.players = s.players ?? [];
+  s.players = Array.isArray(s.players) ? s.players : [];
   s.phase = (s.phase ?? "waiting") as GameState["phase"];
-  s.dashCallPassed = s.dashCallPassed ?? [];
-  s.voidCheckPassed = s.voidCheckPassed ?? [];
-  s.voidRedealRejections = s.voidRedealRejections ?? [];
-  s.currentTrick = s.currentTrick ?? [];
+  s.roundNumber = Math.max(1, intOr(s.roundNumber, 1));
+  s.totalRounds = Math.max(1, intOr(s.totalRounds, K_BOUla_TOTAL_ROUNDS));
+  const playerCount = Math.max(1, s.players.length || MAX_PLAYERS);
+  const defaultFirstBidder = (s.roundNumber - 1) % playerCount;
+  const defaultDealer = (defaultFirstBidder - 1 + playerCount) % playerCount;
+  s.dealerSeatIndex = intOr(s.dealerSeatIndex, defaultDealer);
+  s.currentPlayerSeatIndex = intOr(
+    s.currentPlayerSeatIndex,
+    defaultFirstBidder,
+  );
+  s.auctionTurnSeatIndex = intOr(s.auctionTurnSeatIndex, defaultFirstBidder);
+  s.trickLeaderSeatIndex = intOr(s.trickLeaderSeatIndex, defaultFirstBidder);
+  s.tricksPlayedThisRound = Math.max(0, intOr(s.tricksPlayedThisRound, 0));
+  s.isDoubleRound = Boolean(s.isDoubleRound);
+  s.dashCallPassed = Array.isArray(s.dashCallPassed) ? s.dashCallPassed : [];
+  s.voidCheckPassed = Array.isArray(s.voidCheckPassed)
+    ? s.voidCheckPassed
+    : [];
+  s.voidRedealRejections = Array.isArray(s.voidRedealRejections)
+    ? s.voidRedealRejections
+    : [];
+  s.currentTrick = Array.isArray(s.currentTrick) ? s.currentTrick : [];
   s.lastRoundScoreDeltas = s.lastRoundScoreDeltas ?? {};
-  s.roundHistory = s.roundHistory ?? [];
+  s.roundHistory = Array.isArray(s.roundHistory) ? s.roundHistory : [];
   s.cardTheme = s.cardTheme ?? "theme_1";
-  s.botPlayerIds = s.botPlayerIds ?? [];
-  s.totalRounds = s.totalRounds ?? K_BOUla_TOTAL_ROUNDS;
+  s.botPlayerIds = Array.isArray(s.botPlayerIds) ? s.botPlayerIds : [];
   s.players.forEach((p, index) => {
-    if (typeof p.seatIndex !== "number" || Number.isNaN(p.seatIndex)) {
-      p.seatIndex = index;
-    }
-    p.hand = p.hand ?? [];
-    p.takenTricks = p.takenTricks ?? [];
-    p.actual = p.actual ?? 0;
-    p.hasPassed = p.hasPassed ?? false;
-    p.isDashCall = p.isDashCall ?? false;
-    p.isRisk = p.isRisk ?? false;
-    p.totalScore = p.totalScore ?? 0;
+    p.seatIndex = intOr(p.seatIndex, index);
+    p.hand = Array.isArray(p.hand) ? p.hand : [];
+    p.takenTricks = Array.isArray(p.takenTricks) ? p.takenTricks : [];
+    p.actual = Math.max(0, intOr(p.actual, 0));
+    p.hasPassed = Boolean(p.hasPassed);
+    p.isDashCall = Boolean(p.isDashCall);
+    p.isRisk = Boolean(p.isRisk);
+    p.totalScore = intOr(p.totalScore, 0);
   });
   return s;
 }
@@ -772,7 +838,9 @@ export function reduceEstimation(input: ReduceInput): ReduceResult {
 
     case "submitDashCall":
       if (state.phase !== "dashCall") return errResult("WRONG_PHASE");
-      submitDashCall(state, actingId, Boolean(payload.wantsDashCall));
+      if (!submitDashCall(state, actingId, Boolean(payload.wantsDashCall))) {
+        return errResult("NOT_YOUR_TURN");
+      }
       return estimationOkResult(state);
 
     case "submitBid": {
@@ -780,14 +848,14 @@ export function reduceEstimation(input: ReduceInput): ReduceResult {
       const bid = payload.bid as Bid;
       if (!bid?.trickCount || !bid?.trump) return errResult("INVALID_BID");
       if (!submitBid(state, actingId, bid)) return errResult("BID_REJECTED");
-      if (state.phase === "dealing") doDeal(state);
+      if (phaseIs(state, "dealing")) doDeal(state);
       return estimationOkResult(state);
     }
 
     case "passBid":
       if (state.phase !== "auction") return errResult("WRONG_PHASE");
       passBid(state, actingId);
-      if (state.phase === "dealing") doDeal(state);
+      if (phaseIs(state, "dealing")) doDeal(state);
       return estimationOkResult(state);
 
     case "submitDeclaration": {
@@ -810,7 +878,7 @@ export function reduceEstimation(input: ReduceInput): ReduceResult {
       const card = payload.card as Card;
       if (!card?.suit || !card?.rank) return errResult("INVALID_CARD");
       if (!playCard(state, actingId, card)) return errResult("CARD_REJECTED");
-      if (state.phase === "scoring") computeAndApplyScores(state);
+      if (phaseIs(state, "scoring")) computeAndApplyScores(state);
       return estimationOkResult(state);
     }
 
@@ -823,9 +891,22 @@ export function reduceEstimation(input: ReduceInput): ReduceResult {
       return estimationOkResult(state);
     }
 
-    case "nextRound":
-      if (!isHost || state.phase !== "scoring") {
+    case "nextRound": {
+      if (state.phase !== "scoring") {
         return errResult("INVALID_NEXT_ROUND");
+      }
+      const scoringDeadline = Number(state.scoringDeadlineEpochMs ?? 0);
+      const hostIsBot = Boolean(
+        ctx.hostId && (
+          ctx.hostId.startsWith("bot_") ||
+          (state.botPlayerIds ?? []).includes(ctx.hostId) ||
+          state.players.find((p) => p.id === ctx.hostId)?.isBot === true
+        ),
+      );
+      const deadlineElapsed = scoringDeadline > 0 &&
+        Date.now() + 250 >= scoringDeadline;
+      if (!isHost && !hostIsBot && !deadlineElapsed) {
+        return errResult("HOST_ONLY");
       }
       if (isMatchOver(state)) {
         state.phase = "matchEnd";
@@ -834,6 +915,7 @@ export function reduceEstimation(input: ReduceInput): ReduceResult {
         doDeal(state);
       }
       return estimationOkResult(state);
+    }
 
     default:
       return errResult("UNSUPPORTED_ACTION");

@@ -63,6 +63,7 @@ class _PlayerHandState extends State<PlayerHand>
   Timer? _impactPlayTimer;
 
   late final AnimationController _chargeCtrl;
+  Timer? _chargeStartTimer;
   Timer? _hapticTimer;
 
   bool get canUseEarthquake =>
@@ -96,6 +97,8 @@ class _PlayerHandState extends State<PlayerHand>
 
   @override
   void dispose() {
+    _chargeStartTimer?.cancel();
+    _chargeStartTimer = null;
     _hapticTimer?.cancel();
     _hapticTimer = null;
     _impactPlayTimer?.cancel();
@@ -143,36 +146,42 @@ class _PlayerHandState extends State<PlayerHand>
     _dragOffsetNotifier.value = Offset.zero;
 
     if (canUseEarthquake) {
-      setState(() {
-        _chargingCard = card;
+      // Delay earthquake charge start by 200ms so quick taps and swipe-throws
+      // trigger zero setState, zero 120Hz AnimationController ticks, and zero haptics.
+      _chargeStartTimer?.cancel();
+      _chargeStartTimer = Timer(const Duration(milliseconds: 200), () {
+        if (!mounted || _pointerDownCard != card || _isSlamming) return;
+        setState(() {
+          _chargingCard = card;
+        });
+
+        _chargeCtrl.reset();
+        _chargeCtrl.forward();
+
+        _hapticTimer?.cancel();
+        _hapticTimer = null;
+        try {
+          if (!kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST')) {
+            int pulseCount = 0;
+            _hapticTimer =
+                Timer.periodic(const Duration(milliseconds: 400), (timer) {
+              if (!mounted || _chargingCard == null) {
+                timer.cancel();
+                _hapticTimer = null;
+                return;
+              }
+              pulseCount++;
+              if (pulseCount <= 2) {
+                HapticFeedback.lightImpact();
+              } else if (pulseCount <= 4) {
+                HapticFeedback.mediumImpact();
+              } else {
+                HapticFeedback.heavyImpact();
+              }
+            });
+          }
+        } catch (_) {}
       });
-
-      _chargeCtrl.reset();
-      _chargeCtrl.forward();
-
-      _hapticTimer?.cancel();
-      _hapticTimer = null;
-      try {
-        if (!kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST')) {
-          int pulseCount = 0;
-          _hapticTimer =
-              Timer.periodic(const Duration(milliseconds: 400), (timer) {
-            if (!mounted || _chargingCard == null) {
-              timer.cancel();
-              _hapticTimer = null;
-              return;
-            }
-            pulseCount++;
-            if (pulseCount <= 2) {
-              HapticFeedback.lightImpact();
-            } else if (pulseCount <= 4) {
-              HapticFeedback.mediumImpact();
-            } else {
-              HapticFeedback.heavyImpact();
-            }
-          });
-        }
-      } catch (_) {}
     }
   }
 
@@ -184,6 +193,8 @@ class _PlayerHandState extends State<PlayerHand>
     final dy = event.position.dy - _pointerDownPos!.dy;
 
     if (dy < -10 || dx.abs() > 14) {
+      _chargeStartTimer?.cancel();
+      _chargeStartTimer = null;
       if (_chargingCard != null) {
         _cancelCharge();
       }
@@ -191,7 +202,10 @@ class _PlayerHandState extends State<PlayerHand>
 
     final clampedDy = dy.clamp(-230.0, 10.0);
     final clampedDx = (dx * 0.45).clamp(-80.0, 80.0);
-    _dragOffsetNotifier.value = Offset(clampedDx, clampedDy);
+    final nextOffset = Offset(clampedDx, clampedDy);
+    if ((nextOffset - _dragOffsetNotifier.value).distanceSquared >= 0.25) {
+      _dragOffsetNotifier.value = nextOffset;
+    }
   }
 
   void _onPointerUp(PointerUpEvent event, PlayingCard card) {
@@ -250,6 +264,8 @@ class _PlayerHandState extends State<PlayerHand>
   }
 
   void _cancelCharge() {
+    _chargeStartTimer?.cancel();
+    _chargeStartTimer = null;
     _hapticTimer?.cancel();
     _hapticTimer = null;
     if (_chargeCtrl.isAnimating) {
@@ -274,6 +290,8 @@ class _PlayerHandState extends State<PlayerHand>
   }
 
   void _executeEarthquakeStrike(PlayingCard card) {
+    _chargeStartTimer?.cancel();
+    _chargeStartTimer = null;
     _pointerDownCard = null;
     _pointerDownPos = null;
     _pointerDownTime = null;
@@ -403,21 +421,70 @@ class _PlayerHandState extends State<PlayerHand>
   }) {
     final isThisCardCharging = _chargingCard == card;
     final hideForFlight = isThisCardCharging && _isSlamming;
+    final baseAngle = selected ? fanAngle * 0.2 : fanAngle;
+
+    final staticCardFace = PlayingCardWidget(
+      card: card,
+      selected: false,
+      playable: isPlayable,
+      dimmed: dimmed && !isThisCardCharging,
+      width: cardWidth,
+    );
+
+    if (!isThisCardCharging) {
+      return Positioned(
+        key: ValueKey(card.id),
+        left: left,
+        bottom: arcY,
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (e) => _onPointerDown(e, card),
+          onPointerMove: (e) => _onPointerMove(e, card),
+          onPointerUp: (e) => _onPointerUp(e, card),
+          onPointerCancel: (e) => _onPointerCancel(e, card),
+          child: SizedBox(
+            width: cardWidth,
+            height: cardHeight,
+            child: ValueListenableBuilder<Offset>(
+              valueListenable: _dragOffsetNotifier,
+              child: staticCardFace,
+              builder: (context, dragOffset, child) {
+                final isDragging = _draggedCard == card && dragOffset != Offset.zero;
+                final offsetY = (selected ? -14.0 : 0.0) + (isDragging ? dragOffset.dy : 0.0);
+                final offsetX = isDragging ? dragOffset.dx : 0.0;
+                final extraAngle = isDragging
+                    ? (dragOffset.dx / 220.0).clamp(-0.2, 0.2)
+                    : 0.0;
+                final scale = isDragging && dragOffset.dy < -10
+                    ? 1.06
+                    : (selected ? 1.05 : 1.0);
+                return Transform(
+                  alignment: Alignment.bottomCenter,
+                  transform: Matrix4.translationValues(offsetX, offsetY, 0.0)
+                    ..rotateZ(baseAngle + extraAngle)
+                    ..scaleByDouble(scale, scale, 1.0, 1.0),
+                  child: child,
+                );
+              },
+            ),
+          ),
+        ),
+      );
+    }
 
     return AnimatedBuilder(
       key: ValueKey(card.id),
       animation: Listenable.merge([_chargeCtrl, _dragOffsetNotifier]),
-      builder: (context, _) {
+      child: staticCardFace,
+      builder: (context, child) {
         double offsetY = selected ? -14.0 : 0.0;
         double offsetX = 0.0;
         double scale = selected ? 1.05 : 1.0;
         double shakeX = 0.0;
         double shakeY = 0.0;
         double shakeAngle = 0.0;
-        final baseAngle = selected ? fanAngle * 0.2 : fanAngle;
 
-        final isThisCardDragging = _draggedCard == card;
-        if (isThisCardDragging) {
+        if (_draggedCard == card) {
           final dragOffset = _dragOffsetNotifier.value;
           offsetY += dragOffset.dy;
           offsetX += dragOffset.dx;
@@ -427,7 +494,7 @@ class _PlayerHandState extends State<PlayerHand>
           }
         }
 
-        if (isThisCardCharging && !_isSlamming) {
+        if (!_isSlamming) {
           final progress = _chargeCtrl.value;
           final riseCurve = Curves.easeOutCubic.transform(progress);
           offsetY = -16.0 - riseCurve * 84.0;
@@ -446,11 +513,11 @@ class _PlayerHandState extends State<PlayerHand>
           maintainAnimation: true,
           maintainState: true,
           child: Stack(
-            key: isThisCardCharging ? _chargingCardKey : null,
+            key: _chargingCardKey,
             clipBehavior: Clip.none,
             alignment: Alignment.center,
             children: [
-              if (isThisCardCharging && !_isSlamming)
+              if (!_isSlamming)
                 Positioned(
                   left: -14,
                   right: -14,
@@ -479,14 +546,8 @@ class _PlayerHandState extends State<PlayerHand>
                     ),
                   ),
                 ),
-              PlayingCardWidget(
-                card: card,
-                selected: selected || (isThisCardCharging && !_isSlamming),
-                playable: isPlayable,
-                dimmed: dimmed && !isThisCardCharging,
-                width: cardWidth,
-              ),
-              if (isThisCardCharging && !_isSlamming)
+              child!,
+              if (!_isSlamming)
                 Positioned(
                   top: -38,
                   child: Material(
@@ -589,9 +650,14 @@ class _PlayerHandState extends State<PlayerHand>
             final isPortrait = layout.isPortrait;
 
             final maxParentWidth = constraints.maxWidth;
-            final availableWidth = maxParentWidth.isFinite
-                ? (maxParentWidth - 8).clamp(120.0, maxParentWidth)
+            final handWidth = maxParentWidth.isFinite
+                ? maxParentWidth
                 : layout.handAvailableWidth(screenWidth);
+            final edgePadding = math.min(
+              layout.handEdgePadding,
+              math.max(0.0, (handWidth - 120.0) / 2),
+            );
+            final availableWidth = math.max(1.0, handWidth - edgePadding * 2);
 
             final useTwoRows = cards.length > 7;
             final widestRow =
@@ -624,16 +690,19 @@ class _PlayerHandState extends State<PlayerHand>
             );
 
             if (!useTwoRows) {
-              return _buildFanRow(
-                cards: cards,
-                originalIndices: List<int>.generate(cards.length, (i) => i),
-                cardWidth: cardWidth,
-                cardHeight: cardHeight,
-                selected: selected,
-                playable: playable,
-                isTrickTurn: isTrickTurn,
-                availableWidth: availableWidth,
-                isPortrait: isPortrait,
+              return Padding(
+                padding: EdgeInsets.symmetric(horizontal: edgePadding),
+                child: _buildFanRow(
+                  cards: cards,
+                  originalIndices: List<int>.generate(cards.length, (i) => i),
+                  cardWidth: cardWidth,
+                  cardHeight: cardHeight,
+                  selected: selected,
+                  playable: playable,
+                  isTrickTurn: isTrickTurn,
+                  availableWidth: availableWidth,
+                  isPortrait: isPortrait,
+                ),
               );
             }
 
@@ -670,22 +739,25 @@ class _PlayerHandState extends State<PlayerHand>
 
             final totalH = cardHeight * 2 - nestPx;
 
-            return SizedBox(
-              width: availableWidth,
-              height: totalH,
-              child: Stack(
-                clipBehavior: Clip.none,
-                alignment: Alignment.topCenter,
-                children: [
-                  Positioned(
-                    top: 0,
-                    child: topRow,
-                  ),
-                  Positioned(
-                    top: cardHeight - nestPx,
-                    child: bottomRow,
-                  ),
-                ],
+            return Padding(
+              padding: EdgeInsets.symmetric(horizontal: edgePadding),
+              child: SizedBox(
+                width: availableWidth,
+                height: totalH,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.topCenter,
+                  children: [
+                    Positioned(
+                      top: 0,
+                      child: topRow,
+                    ),
+                    Positioned(
+                      top: cardHeight - nestPx,
+                      child: bottomRow,
+                    ),
+                  ],
+                ),
               ),
             );
           },

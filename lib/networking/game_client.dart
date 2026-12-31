@@ -17,11 +17,18 @@ class GameClient {
   RealtimeChannel? _channel;
 
   final StateUpdateCallback onStateUpdate;
+  final void Function(GameState state, int? actionSeq)? onAuthoritativeStateUpdate;
   final ErrorCallback onError;
   final void Function(Map<String, dynamic> reactionData)? onReaction;
   final void Function(Map<String, dynamic> earthquakeData)? onEarthquake;
 
-  GameClient({required this.onStateUpdate, required this.onError, this.onReaction, this.onEarthquake});
+  GameClient({
+    required this.onStateUpdate,
+    this.onAuthoritativeStateUpdate,
+    required this.onError,
+    this.onReaction,
+    this.onEarthquake,
+  });
 
   // ── Connection ────────────────────────────────────────────────
 
@@ -127,8 +134,13 @@ class GameClient {
         return;
       }
 
+      final actionSeq = (json['actionSeq'] as num?)?.toInt();
       final state = GameState.fromJson(json);
-      onStateUpdate(state);
+      if (onAuthoritativeStateUpdate != null) {
+        onAuthoritativeStateUpdate!(state, actionSeq);
+      } else {
+        onStateUpdate(state);
+      }
     } catch (e, st) {
       debugPrint('[GameClient] Parsing state error: $e\n$st');
     }

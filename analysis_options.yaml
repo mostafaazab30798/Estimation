@@ -1,1 +1,11 @@
+analyzer:
+  errors:
+    # Flutter 3.47+ deprecates `package:flutter/material.dart` in favor of `package:material_ui`,
+    # while pubspec/CI still target SDK ^3.5.0 (Flutter 3.38.x).
+    deprecated_member_use: ignore
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
 include: package:flutter_lints/flutter.yaml

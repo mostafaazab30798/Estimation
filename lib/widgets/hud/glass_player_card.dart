@@ -41,9 +41,23 @@ class _GlassPlayerCardState extends State<GlassPlayerCard>
     _glowCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2000),
-    )..repeat(reverse: true);
+    );
+    if (widget.isCurrentTurn) {
+      _glowCtrl.repeat(reverse: true);
+    }
 
     _glowAnim = CurvedAnimation(parent: _glowCtrl, curve: Curves.easeInOut);
+  }
+
+  @override
+  void didUpdateWidget(covariant GlassPlayerCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isCurrentTurn && !oldWidget.isCurrentTurn) {
+      _glowCtrl.repeat(reverse: true);
+    } else if (!widget.isCurrentTurn && oldWidget.isCurrentTurn) {
+      _glowCtrl.stop();
+      _glowCtrl.value = 0;
+    }
   }
 
   @override

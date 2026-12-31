@@ -7,6 +7,7 @@ class OnlinePlayStatus {
   final String? roomStatus;
   final bool activeOnAnotherDevice;
   final bool recoveryAvailable;
+  final bool emptyRoomTerminationPending;
 
   const OnlinePlayStatus({
     required this.canJoinNewOnline,
@@ -17,6 +18,7 @@ class OnlinePlayStatus {
     this.roomStatus,
     this.activeOnAnotherDevice = false,
     this.recoveryAvailable = true,
+    this.emptyRoomTerminationPending = false,
   });
 
   factory OnlinePlayStatus.fromJson(Map<String, dynamic> json) {
@@ -32,9 +34,10 @@ class OnlinePlayStatus {
       graceEndsAt: parseTime(json['grace_ends_at']),
       roomId: json['room_id'] as String?,
       roomStatus: json['room_status'] as String?,
-      activeOnAnotherDevice:
-          json['active_on_another_device'] as bool? ?? false,
+      activeOnAnotherDevice: json['active_on_another_device'] as bool? ?? false,
       recoveryAvailable: json['recovery_available'] as bool? ?? true,
+      emptyRoomTerminationPending:
+          json['empty_room_termination_pending'] as bool? ?? false,
     );
   }
 

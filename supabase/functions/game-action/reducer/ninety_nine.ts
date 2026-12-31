@@ -7,13 +7,16 @@ import {
   fullDeck,
   humanHandUpdates,
   isLegalPlay99,
+  isProxyBotSeat,
   isReverseCard99,
   resolveActingPlayerId,
   shuffle,
 } from "./cards.ts";
+import { planNinetyNineBotAction } from "./ninety_nine_bot.ts";
 import { Card, ReduceInput, ReduceResult, cloneState, errResult } from "./types.ts";
 
 const MAX_LOSSES = 5;
+const TURN_DURATION_SECONDS_99 = 45;
 
 type Phase = "waiting" | "playing" | "roundFinished" | "finished";
 
@@ -49,23 +52,33 @@ interface NinetyNineState {
   moveHistory: NinetyNineMove[];
   hostId: string;
   cardTheme: string;
+  botPlayerIds?: string[];
+  turnDurationSeconds?: number;
+  turnDeadlineEpochMs?: number | null;
+  scoringDeadlineEpochMs?: number | null;
+}
+
+function intOr(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isInteger(value)
+    ? value
+    : fallback;
 }
 
 function normalizeState(raw: Record<string, unknown>): NinetyNineState {
-  const s = cloneState(raw) as NinetyNineState;
-  s.groundTotal = s.groundTotal ?? 0;
-  s.direction = s.direction ?? 1;
-  s.currentPlayerIndex = s.currentPlayerIndex ?? 0;
-  s.currentRoundNumber = s.currentRoundNumber ?? 1;
-  s.players = s.players ?? [];
+  const s = cloneState(raw as unknown as NinetyNineState);
+  s.groundTotal = intOr(s.groundTotal, 0);
+  s.direction = s.direction === -1 ? -1 : 1;
+  s.currentPlayerIndex = Math.max(0, intOr(s.currentPlayerIndex, 0));
+  s.currentRoundNumber = Math.max(1, intOr(s.currentRoundNumber, 1));
+  s.players = Array.isArray(s.players) ? s.players : [];
   s.playerLosses = s.playerLosses ?? {};
   s.phase = (s.phase ?? "waiting") as Phase;
-  s.moveHistory = s.moveHistory ?? [];
+  s.moveHistory = Array.isArray(s.moveHistory) ? s.moveHistory : [];
   s.hostId = s.hostId ?? "";
   s.cardTheme = s.cardTheme ?? "theme_1";
   for (const p of s.players) {
-    p.hand = p.hand ?? [];
-    p.isBot = p.isBot ?? false;
+    p.hand = Array.isArray(p.hand) ? p.hand : [];
+    p.isBot = Boolean(p.isBot);
     p.avatarId = p.avatarId ?? "avatar_1";
   }
   return s;
@@ -172,6 +185,13 @@ function ensureBots(state: NinetyNineState, maxPlayers: number): void {
 }
 
 function ok(state: NinetyNineState): ReduceResult {
+  state.turnDurationSeconds = TURN_DURATION_SECONDS_99;
+  state.turnDeadlineEpochMs = state.phase === "playing"
+    ? Date.now() + TURN_DURATION_SECONDS_99 * 1000
+    : null;
+  state.scoringDeadlineEpochMs = state.phase === "roundFinished"
+    ? Date.now() + 6000
+    : null;
   return {
     ok: true,
     nextPublicState: state as unknown as ReduceInput["ctx"]["state"],
@@ -190,6 +210,9 @@ export function reduceNinetyNine(input: ReduceInput): ReduceResult {
     case "requestStateSync":
       return { ok: true, ephemeral: { type: "requestStateSync", playerId: actorUid } };
 
+    case "processBots":
+      return ok(state);
+
     case "sendReaction":
     case "triggerEarthquake":
       return { ok: true, ephemeral: { type: action, playerId: actorUid, ...payload } };
@@ -207,12 +230,45 @@ export function reduceNinetyNine(input: ReduceInput): ReduceResult {
       return ok(state);
     }
 
-    case "nextRound":
-      if (!isHost || state.phase !== "roundFinished") {
+    case "timeoutTurn": {
+      if (state.phase !== "playing") return errResult("WRONG_PHASE");
+      const deadline = Number(state.turnDeadlineEpochMs ?? 0);
+      if (deadline <= 0 || Date.now() + 250 < deadline) {
+        return errResult("TURN_NOT_EXPIRED");
+      }
+      const cur = currentPlayer(state);
+      if (!cur || cur.hand.length === 0) return errResult("TIMEOUT_REJECTED");
+      const botLike = {
+        ...state,
+        players: state.players.map((p, i) => ({
+          ...p,
+          isBot: i === state.currentPlayerIndex ? true : p.isBot,
+        })),
+      };
+      const planned = planNinetyNineBotAction(botLike);
+      const chosen = (planned?.payload?.card as Card | undefined) ??
+        cur.hand.find((c) => isLegalPlay99(state.groundTotal, c)) ??
+        cur.hand[0];
+      if (!chosen || !playCard(state, cur.id, chosen)) {
+        return errResult("TIMEOUT_REJECTED");
+      }
+      return ok(state);
+    }
+
+    case "nextRound": {
+      if (state.phase !== "roundFinished") {
         return errResult("INVALID_NEXT_ROUND");
+      }
+      const scoringDeadline = Number(state.scoringDeadlineEpochMs ?? 0);
+      const hostIsBot = Boolean(ctx.hostId && isProxyBotSeat(state, ctx.hostId));
+      const deadlineElapsed = scoringDeadline > 0 &&
+        Date.now() + 250 >= scoringDeadline;
+      if (!isHost && !hostIsBot && !deadlineElapsed) {
+        return errResult("HOST_ONLY");
       }
       dealAndStartRound(state, state.currentRoundNumber + 1);
       return ok(state);
+    }
 
     case "changeTheme":
       if (!isHost) return errResult("HOST_ONLY");

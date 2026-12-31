@@ -192,7 +192,7 @@ class _LocalDiscoveryScreenState extends State<LocalDiscoveryScreen>
           // ── 1. Wallpaper Background ──────────────────────────────
           Positioned.fill(
             child: Image.asset(
-              'assets/wallpapers/w1.jpg',
+              'assets/wallpapers/w1.webp',
               fit: BoxFit.cover,
               alignment: Alignment.center,
               gaplessPlayback: true,

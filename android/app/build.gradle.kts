@@ -3,7 +3,6 @@ import java.io.FileInputStream
 
 plugins {
     id("com.android.application")
-    id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -49,8 +48,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
+    buildFeatures {
+        resValues = true
     }
 
     defaultConfig {
@@ -98,13 +97,20 @@ android {
         // debug.keystore when key.properties is present. Play Store still
         // needs the Play App Signing SHA-1 registered separately.
         getByName("debug") {
-            if (keystorePropertiesFile.exists()) {
-                signingConfig = signingConfigs.getByName("release")
+            val releaseSigning = signingConfigs.getByName("release")
+            if (keystorePropertiesFile.exists() && releaseSigning.storeFile?.exists() == true) {
+                signingConfig = releaseSigning
             }
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // Keep native symbols as a separate Play Console symbol archive.
+            // Never package the unstripped Flutter engine in the release APK;
+            // doing so adds roughly 400 MB to a universal build.
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -116,10 +122,19 @@ android {
         }
     }
 
+    // Sideloaded release APKs are shared directly, so favor transfer size.
+    // Android extracts the compressed native libraries during installation.
     packaging {
         jniLibs {
-            keepDebugSymbols += "**/libflutter.so"
+            useLegacyPackaging = true
         }
+    }
+
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 

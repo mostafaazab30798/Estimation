@@ -51,6 +51,6 @@ String rankCode(Rank rank) {
 
 /// Resolves the full asset path for a playing card given the active [theme].
 String getCardAssetPath(PlayingCard? card, String theme) {
-  if (card == null) return 'assets/back.png';
-  return 'assets/$theme/${rankCode(card.rank)}_${suitCode(card.suit)}.png';
+  if (card == null) return 'assets/back.webp';
+  return 'assets/$theme/${rankCode(card.rank)}_${suitCode(card.suit)}.webp';
 }

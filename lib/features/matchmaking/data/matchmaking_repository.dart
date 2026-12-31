@@ -43,6 +43,9 @@ class MatchmakingRepository {
   }
 
   Future<void> startApprovedMatch(String roomId) async {
+    // This RPC validates/claims the approved start. The authoritative
+    // startGame commit is what atomically publishes both playing and the first
+    // usable game snapshot.
     await _client.rpc(
       'start_matchmaking_room',
       params: {'p_room_id': roomId},
@@ -91,6 +94,9 @@ class MatchmakingRepository {
     }
     if (raw.contains('MATCHMAKING_ALREADY_STARTING')) {
       return 'المباراة بدأت بالفعل.';
+    }
+    if (raw.contains('MATCHMAKING_MODE_MISMATCH')) {
+      return 'تعذر بدء نمط الجولات المختار. أعد دخول قائمة الانتظار.';
     }
     if (raw.contains('MATCHMAKING_STALE_OFFER')) {
       return 'انتهى هذا الاختيار لأن عدد اللاعبين تغيّر.';

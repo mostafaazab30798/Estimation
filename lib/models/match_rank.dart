@@ -25,7 +25,7 @@ class MatchRank {
     index: 0,
     titleAr: 'كينج',
     titleEn: 'King',
-    assetPath: 'assets/ranks/king.png',
+    assetPath: 'assets/ranks/king.webp',
     accentColor: AppTheme.rankGold,
   );
 
@@ -33,7 +33,7 @@ class MatchRank {
     index: 1,
     titleAr: 'صب كينج',
     titleEn: 'Sub-King',
-    assetPath: 'assets/ranks/sub-king.png',
+    assetPath: 'assets/ranks/sub-king.webp',
     accentColor: AppTheme.rankSilver,
   );
 
@@ -41,7 +41,7 @@ class MatchRank {
     index: 2,
     titleAr: 'صب كوز',
     titleEn: 'Sub-Kooz',
-    assetPath: 'assets/ranks/sub-koz.png',
+    assetPath: 'assets/ranks/sub-koz.webp',
     accentColor: AppTheme.rankBronze,
   );
 
@@ -49,7 +49,7 @@ class MatchRank {
     index: 3,
     titleAr: 'كوز',
     titleEn: 'Kooz',
-    assetPath: 'assets/ranks/koz.png',
+    assetPath: 'assets/ranks/koz.webp',
     accentColor: AppTheme.rankLast,
   );
 

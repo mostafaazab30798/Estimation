@@ -21,6 +21,8 @@ class NinetyNineGameServer {
 
   late NinetyNineGameState _state;
   final void Function(NinetyNineGameState) onStateUpdate;
+  final void Function(NinetyNineGameState state, int? actionSeq)?
+      onAuthorityBroadcastState;
   final void Function(Map<String, dynamic> reactionData)? onReaction;
   String _hostId = '';
   String _hostName = '';
@@ -33,8 +35,13 @@ class NinetyNineGameServer {
 
   /// When true, in-game actions go through server authority (Edge Function).
   bool serverAuthorityMode = false;
+  bool _serverAuthorityGameStarted = false;
 
-  NinetyNineGameServer({required this.onStateUpdate, this.onReaction});
+  NinetyNineGameServer({
+    required this.onStateUpdate,
+    this.onAuthorityBroadcastState,
+    this.onReaction,
+  });
 
   Future<void> start(
     String hostName,
@@ -44,6 +51,7 @@ class NinetyNineGameServer {
     required int maxPlayers,
   }) async {
     _isStopped = false;
+    _serverAuthorityGameStarted = false;
     _hostId = hostId;
     _hostName = hostName;
     _roomId = roomId;
@@ -68,6 +76,7 @@ class NinetyNineGameServer {
       // Watch Supabase room_players for real-time joins (secondary sync).
       // The primary join path is via the broadcast joinRequest handler below.
       _roomPlayersSub = _lobbyRepo.watchRoomPlayers(roomId).listen((players) {
+        if (_serverAuthorityGameStarted) return;
         bool changed = false;
         for (final p in players) {
           if (!_state.players.any((sp) => sp.id == p.playerId)) {
@@ -125,6 +134,39 @@ class NinetyNineGameServer {
         },
       );
 
+      _channel!.onBroadcast(
+        event: 'state',
+        callback: (rawPayload) {
+          if (!serverAuthorityMode) return;
+          try {
+            final json = (rawPayload.containsKey('payload') &&
+                    rawPayload['payload'] is Map<String, dynamic>)
+                ? rawPayload['payload'] as Map<String, dynamic>
+                : rawPayload;
+            if (!json.containsKey('players') || json['players'] == null) return;
+            final actionSeq = (json['actionSeq'] as num?)?.toInt();
+            final incoming = NinetyNineGameState.fromJson(json);
+            if (incoming.phase == NinetyNinePhase.waiting) return;
+            _serverAuthorityGameStarted = true;
+            onAuthorityBroadcastState?.call(incoming, actionSeq);
+          } catch (e) {
+            debugPrint('[99Server] Authority state parse error: $e');
+          }
+        },
+      );
+
+      _channel!.onBroadcast(
+        event: 'reaction',
+        callback: (rawPayload) {
+          if (!serverAuthorityMode) return;
+          final data = (rawPayload.containsKey('payload') &&
+                  rawPayload['payload'] is Map<String, dynamic>)
+              ? rawPayload['payload'] as Map<String, dynamic>
+              : rawPayload;
+          onReaction?.call(data);
+        },
+      );
+
       // ── Presence: auto-remove players who disconnect in lobby ──
       _channel!.onPresenceLeave((payload) {
         if (_state.phase == NinetyNinePhase.waiting) {
@@ -168,7 +210,15 @@ class NinetyNineGameServer {
 
   // ── Join / Leave handlers ─────────────────────────────────────────────────
 
+  void markServerAuthorityGameStarted() {
+    if (!serverAuthorityMode) return;
+    _serverAuthorityGameStarted = true;
+    _botTimer?.cancel();
+    _botTimer = null;
+  }
+
   void _handleJoinRequest(Map<String, dynamic> payload) {
+    if (_serverAuthorityGameStarted) return;
     final playerId = payload['playerId'] as String? ?? '';
     final playerName = payload['name'] as String? ?? 'لاعب';
     final avatarId = payload['avatarId'] as String? ?? 'avatar_1';
@@ -239,10 +289,9 @@ class NinetyNineGameServer {
   // ── Player action handler ─────────────────────────────────────────────────
 
   void _handlePlayerAction(Map<String, dynamic> payload) {
+    if (_serverAuthorityGameStarted) return;
     final action = payload['action'] as String? ?? '';
-    if (serverAuthorityMode &&
-        _state.phase != NinetyNinePhase.waiting &&
-        action != ActionType.requestStateSync) {
+    if (serverAuthorityMode && _state.phase != NinetyNinePhase.waiting) {
       return;
     }
     final playerId = payload['playerId'] as String? ?? '';
@@ -321,7 +370,8 @@ class NinetyNineGameServer {
       payload: payload,
     );
 
-    if (!_roomId.startsWith('test_') &&
+    if (!serverAuthorityMode &&
+        !_roomId.startsWith('test_') &&
         _state.players.any((p) => p.hand.isNotEmpty && !p.isBot)) {
       _saveHandCards();
     }

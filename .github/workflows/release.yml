@@ -169,9 +169,11 @@ jobs:
               --dart-define=SERVER_AUTHORITY=true
           elif [ -f config/env.prod.json ]; then
             flutter build apk $BUILD_FLAGS \
-              --dart-define-from-file=config/env.prod.json
+              --dart-define-from-file=config/env.prod.json \
+              --dart-define=SERVER_AUTHORITY=true
           else
-            flutter build apk $BUILD_FLAGS
+            flutter build apk $BUILD_FLAGS \
+              --dart-define=SERVER_AUTHORITY=true
           fi
 
       # ============================================================

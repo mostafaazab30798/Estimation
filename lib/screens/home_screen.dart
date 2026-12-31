@@ -324,7 +324,7 @@ class _HomeScreenState extends State<HomeScreen>
           fit: StackFit.expand,
           children: [
             const ModeHomeBackground(
-              wallpaperAsset: 'assets/wallpapers/w2.jpg',
+              wallpaperAsset: 'assets/wallpapers/w2.webp',
               primaryGlow: AppTheme.gold,
               secondaryGlow: AppTheme.midBlue,
             ),
@@ -410,7 +410,7 @@ class _HomeScreenState extends State<HomeScreen>
       subtitle: 'البولة الكلاسيكية — ١٨ دور',
       showFloatingCards: false,
       emblem: ModeHomeArtEmblem(
-        asset: 'assets/estimation.png',
+        asset: 'assets/estimation.webp',
         accent: const Color(0xFFC8F542),
         size: compact ? 78 : 96,
         overflows: true,

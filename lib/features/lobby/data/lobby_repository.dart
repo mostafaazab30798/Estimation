@@ -19,6 +19,12 @@ class HeartbeatResult {
   });
 }
 
+class LeaveActiveGameResult {
+  final bool roomTerminated;
+
+  const LeaveActiveGameResult({this.roomTerminated = false});
+}
+
 class LobbyRepository {
   final SupabaseClient _client = Supabase.instance.client;
 
@@ -97,6 +103,7 @@ class LobbyRepository {
         .from('game_rooms')
         .stream(primaryKey: ['id'])
         .eq('id', roomId)
+        .where((events) => events.isNotEmpty)
         .map((events) => GameRoom.fromJson(events.first));
   }
 
@@ -202,6 +209,30 @@ class LobbyRepository {
           !errorStr.contains('AuthRetryableFetchException')) {
         debugPrint('[Lobby] markOffline failed: $e');
       }
+    }
+  }
+
+  /// Records an intentional in-game exit. A fully human table terminates when
+  /// all four leave; a bot-filled table gets a one-minute empty-room grace.
+  Future<LeaveActiveGameResult> leaveActiveGame(String roomId) async {
+    if (roomId.startsWith('test_') || roomId.startsWith('local_')) {
+      return const LeaveActiveGameResult(roomTerminated: true);
+    }
+    try {
+      final deviceId = await DeviceIdentityService.getId();
+      final raw = await _client.rpc('leave_active_game', params: {
+        'p_room_id': roomId,
+        'p_device_id': deviceId,
+      });
+      return LeaveActiveGameResult(
+        roomTerminated: raw is Map && raw['terminated'] == true,
+      );
+    } catch (e) {
+      debugPrint('[Lobby] leaveActiveGame failed: $e');
+      // Preserve the existing recoverable-offline behavior if the new RPC is
+      // temporarily unavailable during a rolling backend deployment.
+      await markOffline(roomId);
+      return const LeaveActiveGameResult();
     }
   }
 

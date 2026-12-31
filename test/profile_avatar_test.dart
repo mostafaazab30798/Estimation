@@ -10,7 +10,7 @@ void main() {
       for (final avatar in ProfileService.presetAvatars) {
         expect(avatar.id, startsWith('preset:'));
         expect(avatar.assetPath, startsWith('assets/avatars/'));
-        expect(avatar.assetPath, endsWith('.png'));
+        expect(avatar.assetPath, endsWith('.webp'));
         expect(ProfileService.isKnownPreset(avatar.id), isTrue);
       }
     });

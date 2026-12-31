@@ -35,8 +35,14 @@ abstract final class AppFonts {
   static const String regularFamily = tajawalFont;
   static const String titleFamily = dgGhayatyFont;
 
+  /// Configures bundled-only font rendering without blocking cold start.
+  static void configure() {
+    GoogleFonts.config.allowRuntimeFetching = false;
+  }
+
   /// Ensures custom fonts are loaded directly into the Flutter engine via FontLoader.
   static Future<void> loadFonts() async {
+    configure();
     try {
       final tajawal = FontLoader(tajawalFont);
       tajawal.addFont(rootBundle.load('assets/fonts/Tajawal-Regular.ttf'));
@@ -52,12 +58,6 @@ abstract final class AppFonts {
     } catch (e) {
       debugPrint('[AppFonts] DGGhayaty FontLoader error: $e');
     }
-
-    try {
-      final dgSpaced = FontLoader('DG Ghayaty');
-      dgSpaced.addFont(rootBundle.load('assets/fonts/DGGhayaty.ttf'));
-      await dgSpaced.load();
-    } catch (_) {}
   }
 
   /// Creates a [TextStyle] using the [Tajawal] font family.
@@ -247,7 +247,7 @@ abstract final class AppFonts {
         decorationThickness: decorationThickness,
       );
 
-  /// Helper for decorative roman/latin numerals
+  /// Helper for decorative roman/latin numerals without runtime network fetches.
   static TextStyle cinzel({
     TextStyle? textStyle,
     Color? color,
@@ -256,12 +256,18 @@ abstract final class AppFonts {
     double? letterSpacing,
     double? height,
   }) =>
-      GoogleFonts.cinzel(
-        textStyle: textStyle,
-        color: color,
-        fontSize: fontSize,
-        fontWeight: fontWeight,
-        letterSpacing: letterSpacing,
-        height: height,
+      TextStyle(
+        fontFamily: 'Cinzel',
+        fontFamilyFallback: const [
+          'Georgia',
+          'Times New Roman',
+          'serif',
+        ],
+        inherit: textStyle?.inherit ?? true,
+        color: color ?? textStyle?.color,
+        fontSize: fontSize ?? textStyle?.fontSize,
+        fontWeight: fontWeight ?? textStyle?.fontWeight,
+        letterSpacing: letterSpacing ?? textStyle?.letterSpacing,
+        height: height ?? textStyle?.height,
       );
 }

@@ -122,6 +122,8 @@ class NinetyNineGameState {
   
   String hostId;
   String cardTheme;
+  int? turnDeadlineEpochMs;
+  int? scoringDeadlineEpochMs;
 
   NinetyNineGameState({
     this.groundTotal = 0,
@@ -139,6 +141,8 @@ class NinetyNineGameState {
     List<NinetyNineMove>? moveHistory,
     required this.hostId,
     this.cardTheme = 'theme_1',
+    this.turnDeadlineEpochMs,
+    this.scoringDeadlineEpochMs,
   }) : moveHistory = moveHistory ?? [];
 
   NinetyNinePlayer? get currentPlayer =>
@@ -165,6 +169,10 @@ class NinetyNineGameState {
         'lastPlayedPlayerName': lastPlayedPlayerName,
         'moveHistory': moveHistory.map((m) => m.toJson()).toList(),
         'hostId': hostId,
+        if (turnDeadlineEpochMs != null)
+          'turnDeadlineEpochMs': turnDeadlineEpochMs,
+        if (scoringDeadlineEpochMs != null)
+          'scoringDeadlineEpochMs': scoringDeadlineEpochMs,
       };
 
   Map<String, dynamic> toSanitizedJson({String? recipientPlayerId}) => {
@@ -185,6 +193,10 @@ class NinetyNineGameState {
         'lastPlayedPlayerName': lastPlayedPlayerName,
         'moveHistory': moveHistory.map((m) => m.toJson()).toList(),
         'hostId': hostId,
+        if (turnDeadlineEpochMs != null)
+          'turnDeadlineEpochMs': turnDeadlineEpochMs,
+        if (scoringDeadlineEpochMs != null)
+          'scoringDeadlineEpochMs': scoringDeadlineEpochMs,
       };
 
   factory NinetyNineGameState.fromJson(Map<String, dynamic> json) {
@@ -213,6 +225,8 @@ class NinetyNineGameState {
           [],
       hostId: json['hostId'] as String? ?? '',
       cardTheme: json['cardTheme'] as String? ?? 'theme_1',
+      turnDeadlineEpochMs: (json['turnDeadlineEpochMs'] as num?)?.toInt(),
+      scoringDeadlineEpochMs: (json['scoringDeadlineEpochMs'] as num?)?.toInt(),
     );
   }
 }

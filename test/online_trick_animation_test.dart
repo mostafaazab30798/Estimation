@@ -8,6 +8,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('empty recovered roster does not crash TrickArea',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TrickArea(
+            state: GameState(
+              players: [],
+              phase: GamePhase.dashCall,
+            ),
+            myPlayerId: 'p0',
+            playerKeys: const {},
+            areaKeys: const {},
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(PlayingCardWidget), findsNothing);
+  });
+
   testWidgets(
     'authoritative 3-card to resolved state still renders all 4 before sweep',
     (tester) async {

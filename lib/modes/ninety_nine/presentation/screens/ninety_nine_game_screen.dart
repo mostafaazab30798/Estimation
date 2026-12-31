@@ -1,5 +1,6 @@
 // lib/modes/ninety_nine/presentation/screens/ninety_nine_game_screen.dart
 
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -41,6 +42,8 @@ class _NinetyNineGameScreenState extends State<NinetyNineGameScreen>
     with SingleTickerProviderStateMixin {
   late AnimationController _pulseController;
   late Animation<double> _pulseScale;
+  Timer? _roundAutoAdvanceTimer;
+  int? _scheduledAutoAdvanceRound;
 
   @override
   void initState() {
@@ -48,7 +51,7 @@ class _NinetyNineGameScreenState extends State<NinetyNineGameScreen>
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1000),
-    )..repeat(reverse: true);
+    );
 
     _pulseScale = Tween<double>(begin: 0.96, end: 1.04).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
@@ -57,8 +60,38 @@ class _NinetyNineGameScreenState extends State<NinetyNineGameScreen>
 
   @override
   void dispose() {
+    _roundAutoAdvanceTimer?.cancel();
     _pulseController.dispose();
     super.dispose();
+  }
+
+  void _syncPulseAndRoundAdvance(NinetyNineGameProvider game) {
+    final shouldPulse =
+        game.phase == NinetyNinePhase.playing && game.groundTotal >= 90;
+    if (shouldPulse && !_pulseController.isAnimating) {
+      _pulseController.repeat(reverse: true);
+    } else if (!shouldPulse && _pulseController.isAnimating) {
+      _pulseController.stop();
+      _pulseController.value = 0;
+    }
+
+    if (game.phase == NinetyNinePhase.roundFinished) {
+      if (_scheduledAutoAdvanceRound != game.currentRoundNumber) {
+        _scheduledAutoAdvanceRound = game.currentRoundNumber;
+        _roundAutoAdvanceTimer?.cancel();
+        final gp = context.read<GameProvider>();
+        final delayMs = gp.isHost ? 5000 : 6500;
+        _roundAutoAdvanceTimer = Timer(Duration(milliseconds: delayMs), () {
+          if (mounted && game.phase == NinetyNinePhase.roundFinished) {
+            game.advanceToNextRound();
+          }
+        });
+      }
+    } else {
+      _scheduledAutoAdvanceRound = null;
+      _roundAutoAdvanceTimer?.cancel();
+      _roundAutoAdvanceTimer = null;
+    }
   }
 
   GamePhase _mapNinetyNinePhaseToGamePhase(NinetyNinePhase phase) {
@@ -76,6 +109,7 @@ class _NinetyNineGameScreenState extends State<NinetyNineGameScreen>
   @override
   Widget build(BuildContext context) {
     final game = context.watch<NinetyNineGameProvider>();
+    _syncPulseAndRoundAdvance(game);
     final isRoundFinished = game.phase == NinetyNinePhase.roundFinished;
     final isMatchFinished = game.phase == NinetyNinePhase.finished;
 
@@ -106,6 +140,8 @@ class _NinetyNineGameScreenState extends State<NinetyNineGameScreen>
             Positioned.fill(
               child: RepaintBoundary(
                 child: CustomPaint(
+                  isComplex: true,
+                  willChange: false,
                   painter: CasinoTablePainter(glowColor: tableGlowColor),
                 ),
               ),
@@ -165,7 +201,7 @@ class _NinetyNineGameScreenState extends State<NinetyNineGameScreen>
   // ── Dynamic Opponents Positioning ───────────────────────────────────────
   List<Widget> _buildOpponents(
       BuildContext context, NinetyNineGameProvider game) {
-    final players = game.players;
+    final players = game.seatedPlayers;
     if (players.length < 2) return [];
 
     final total = players.length;
@@ -177,7 +213,7 @@ class _NinetyNineGameScreenState extends State<NinetyNineGameScreen>
     // Map relative indices (1 to total - 1) to table anchor positions
     for (int i = 1; i < total; i++) {
       final player = players[i];
-      final isTurn = game.currentPlayerIndex == i;
+      final isTurn = game.currentPlayer?.id == player.id;
       final losses = game.getPlayerLosses(player.id);
 
       Positioned positionedWidget;
@@ -766,8 +802,8 @@ class _NinetyNineGameScreenState extends State<NinetyNineGameScreen>
       roundsSurvived: roundsSurvived,
     );
 
-    setState(() {
-      _ninetyNineXp = breakdown;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _ninetyNineXp = breakdown);
     });
 
     // Save match record to Supabase history
@@ -972,7 +1008,7 @@ class _NinetyNineGameScreenState extends State<NinetyNineGameScreen>
 
     final isPortrait =
         MediaQuery.of(context).orientation == Orientation.portrait;
-    final players = game.players;
+    final players = game.seatedPlayers;
     final localP = game.localPlayer;
 
     final List<Widget> bubbles = [];

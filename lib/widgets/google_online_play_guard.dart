@@ -85,7 +85,7 @@ class _GoogleOnlinePlayDialog extends StatelessWidget {
                       ),
                     )
                   : Image.asset(
-                      'assets/google.png',
+                      'assets/google.webp',
                       width: 18,
                       height: 18,
                     ),

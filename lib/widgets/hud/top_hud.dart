@@ -10,7 +10,6 @@ import '../../core/models/game_state.dart';
 import '../../core/constants.dart';
 import '../../core/widgets/app_buttons.dart';
 import '../../theme/app_theme.dart';
-import '../performance_blur.dart';
 import '../game_guide_dialog.dart';
 import '../settings_dialog.dart';
 import '../round_scores_dialog.dart';
@@ -124,51 +123,44 @@ class TopHud extends StatelessWidget {
           );
         }
 
-        return PerformanceBlur(
-      borderRadius: BorderRadius.circular(24),
-      sigmaX: 16,
-      sigmaY: 16,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 500),
-        curve: Curves.easeOut,
-        padding: EdgeInsets.symmetric(
-          horizontal: isPortrait ? 12 : 14,
-          vertical: isPortrait ? 9 : 10,
-        ),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              const Color(0xD22F4A64),
-              const Color(0xD21A3044),
-              phaseColor.withValues(alpha: 0.08),
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            stops: const [0.0, 0.65, 1.0],
-          ),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(
-            color: AppTheme.cream.withValues(alpha: 0.10),
-            width: 1.0,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.38),
-              blurRadius: 24,
-              offset: const Offset(0, 10),
+        return RepaintBoundary(
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: isPortrait ? 12 : 14,
+              vertical: isPortrait ? 9 : 10,
             ),
-            BoxShadow(
-              color: phaseColor.withValues(alpha: 0.10),
-              blurRadius: 28,
-              spreadRadius: 1,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  const Color(0xEE2B455E),
+                  const Color(0xEE182C3F),
+                  Color.alphaBlend(
+                    phaseColor.withValues(alpha: 0.10),
+                    const Color(0xEE142536),
+                  ),
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                stops: const [0.0, 0.65, 1.0],
+              ),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: AppTheme.cream.withValues(alpha: 0.11),
+                width: 1.0,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.36),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
             ),
-          ],
-        ),
-        child: isPortrait
-            ? _buildPortrait(phaseColor, underOver, bidderName, context)
-            : _buildLandscape(phaseColor, underOver, bidderName, context),
-      ),
-    );
+            child: isPortrait
+                ? _buildPortrait(phaseColor, underOver, bidderName, context)
+                : _buildLandscape(phaseColor, underOver, bidderName, context),
+          ),
+        );
       },
     );
   }

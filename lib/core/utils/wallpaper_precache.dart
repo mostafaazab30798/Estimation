@@ -6,9 +6,9 @@ import 'package:flutter/material.dart';
 class WallpaperPrecache {
   WallpaperPrecache._();
 
-  static const modeSelection = 'assets/wallpapers/w1.jpg';
-  static const modeHome = 'assets/wallpapers/w2.jpg';
-  static const login = 'assets/wallpapers/login-wall.png';
+  static const modeSelection = 'assets/wallpapers/w1.webp';
+  static const modeHome = 'assets/wallpapers/w2.webp';
+  static const login = 'assets/wallpapers/login-wall.webp';
 
   /// Wallpapers used across mode selection + Estimation / Basra / 99 homes.
   static const List<String> modeFlowWallpapers = [

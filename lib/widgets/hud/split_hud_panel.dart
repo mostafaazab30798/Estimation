@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
-import '../performance_blur.dart';
 
 /// A single glass segment used in the tablet split top-HUD layout.
 class SplitHudPanel extends StatelessWidget {
@@ -20,17 +19,17 @@ class SplitHudPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent = glowColor ?? AppTheme.steelBlue;
 
-    return PerformanceBlur(
-      borderRadius: BorderRadius.circular(20),
-      sigmaX: 14,
-      sigmaY: 14,
+    return RepaintBoundary(
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [
-              const Color(0xD22F4A64),
-              const Color(0xD21A3044),
-              accent.withValues(alpha: 0.10),
+              const Color(0xEE2B455E),
+              const Color(0xEE182C3F),
+              Color.alphaBlend(
+                accent.withValues(alpha: 0.12),
+                const Color(0xEE142536),
+              ),
             ],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
@@ -44,13 +43,8 @@ class SplitHudPanel extends StatelessWidget {
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.34),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
-            ),
-            BoxShadow(
-              color: accent.withValues(alpha: 0.12),
-              blurRadius: 22,
-              spreadRadius: 0.5,
+              blurRadius: 16,
+              offset: const Offset(0, 6),
             ),
           ],
         ),

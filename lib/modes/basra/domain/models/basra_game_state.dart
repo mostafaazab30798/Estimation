@@ -254,6 +254,8 @@ class BasraGameState {
   bool lastRoundAwardedFinalTable;
   bool lastRoundWasTwentySixTie;
   int deckCountHint;
+  int? turnDeadlineEpochMs;
+  int? scoringDeadlineEpochMs;
 
   BasraGameState({
     List<PlayingCard>? deck,
@@ -273,6 +275,8 @@ class BasraGameState {
     this.lastRoundAwardedFinalTable = false,
     this.lastRoundWasTwentySixTie = false,
     this.deckCountHint = 0,
+    this.turnDeadlineEpochMs,
+    this.scoringDeadlineEpochMs,
   })  : deck = deck ?? [],
         tableCards = tableCards ?? [],
         lastRoundScores = lastRoundScores ?? [];
@@ -315,6 +319,10 @@ class BasraGameState {
         'lastRoundScores': lastRoundScores.map((s) => s.toJson()).toList(),
         'lastRoundAwardedFinalTable': lastRoundAwardedFinalTable,
         'lastRoundWasTwentySixTie': lastRoundWasTwentySixTie,
+        if (turnDeadlineEpochMs != null)
+          'turnDeadlineEpochMs': turnDeadlineEpochMs,
+        if (scoringDeadlineEpochMs != null)
+          'scoringDeadlineEpochMs': scoringDeadlineEpochMs,
       };
 
   Map<String, dynamic> toSanitizedJson({String? recipientPlayerId}) {
@@ -364,6 +372,8 @@ class BasraGameState {
       lastRoundAwardedFinalTable: json['lastRoundAwardedFinalTable'] as bool? ?? false,
       lastRoundWasTwentySixTie: json['lastRoundWasTwentySixTie'] as bool? ?? false,
       deckCountHint: json['deckCount'] as int? ?? 0,
+      turnDeadlineEpochMs: (json['turnDeadlineEpochMs'] as num?)?.toInt(),
+      scoringDeadlineEpochMs: (json['scoringDeadlineEpochMs'] as num?)?.toInt(),
     );
   }
 }

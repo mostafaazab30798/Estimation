@@ -1,5 +1,6 @@
 // Server-authoritative game actions via Edge Function (W1.1).
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -12,7 +13,7 @@ class GameActionService {
   GameActionService._();
 
   static const _uuid = Uuid();
-  static bool useServerAuthority = false;
+  static bool useServerAuthority = true;
 
   static SupabaseClient get _client => Supabase.instance.client;
 
@@ -38,15 +39,18 @@ class GameActionService {
     };
 
     try {
+      // Never leave the provider's action mutex locked forever when the Edge
+      // Function committed successfully but its Realtime broadcast stalled.
       final response = await _client.functions.invoke(
         'game-action',
         body: body,
         headers: {'Authorization': 'Bearer ${session.accessToken}'},
-      );
+      ).timeout(const Duration(seconds: 12));
 
       if (response.status >= 400) {
         final err = _parseError(response.data);
-        debugPrint('[GameActionService] $action failed: $err (${response.status})');
+        debugPrint(
+            '[GameActionService] $action failed: $err (${response.status})');
         return GameActionResult.failure(err, statusCode: response.status);
       }
 
@@ -58,6 +62,9 @@ class GameActionService {
         '[GameActionService] $action rejected: $error (${e.status})',
       );
       return GameActionResult.failure(error, statusCode: e.status);
+    } on TimeoutException catch (e, st) {
+      debugPrint('[GameActionService] invoke timed out: $e\n$st');
+      return GameActionResult.failure('INVOKE_TIMEOUT');
     } catch (e, st) {
       debugPrint('[GameActionService] invoke error: $e\n$st');
       return GameActionResult.failure('INVOKE_FAILED');
@@ -100,6 +107,13 @@ class GameActionResult {
 
   int? get seq {
     final raw = data['seq'];
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    return null;
+  }
+
+  int? get serverEpochMs {
+    final raw = data['serverEpochMs'];
     if (raw is int) return raw;
     if (raw is num) return raw.toInt();
     return null;

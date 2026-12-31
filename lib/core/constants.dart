@@ -7,10 +7,10 @@ const String kAppName = 'سهرة ورق';
 const String kDefaultPlayerName = 'لاعب سهرة ورق';
 
 /// Asset path for the app logo and launcher artwork.
-const String kAppLogoAsset = 'assets/logo.png';
+const String kAppLogoAsset = 'assets/logo.webp';
 
 /// Transparent login-hero artwork (same mark, no wallpaper).
-const String kAppLoginArtAsset = 'assets/login.png';
+const String kAppLoginArtAsset = 'assets/login.webp';
 
 /// Suit priority (higher index = higher priority in bids and sorting)
 /// Spade > Heart > Diamond > Club

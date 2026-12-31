@@ -1,7 +1,7 @@
 // lib/screens/login_screen.dart
 
 import 'dart:async';
-import 'dart:ui';
+import '../widgets/performance_blur.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -116,7 +116,7 @@ class _LoginScreenState extends State<LoginScreen> {
         fit: StackFit.expand,
         children: [
           const ModeHomeBackground(
-            wallpaperAsset: 'assets/wallpapers/login-wall.png',
+            wallpaperAsset: 'assets/wallpapers/login-wall.webp',
             primaryGlow: AppTheme.phaseAuction,
             secondaryGlow: AppTheme.midBlue,
             subtleOverlay: true,
@@ -197,11 +197,12 @@ class _LoginAuthPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
+    return PerformanceBlur(
       borderRadius: BorderRadius.circular(28),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-        child: Container(
+      sigmaX: 22,
+      sigmaY: 22,
+      fallbackColor: _LoginPalette.cardTop,
+      child: Container(
           width: double.infinity,
           constraints: const BoxConstraints(maxWidth: 400),
           padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
@@ -256,7 +257,6 @@ class _LoginAuthPanel extends StatelessWidget {
             ],
           ),
         ),
-      ),
     );
   }
 }

@@ -181,7 +181,13 @@ class LocalGameServer {
         return currentAssocId;
 
       case MessageType.playerAction:
-        _handlePlayerAction(msg.payload);
+        if (currentAssocId == null) {
+          debugPrint('[LocalGameServer] Rejected unauthenticated playerAction');
+          return null;
+        }
+        final boundPayload = Map<String, dynamic>.from(msg.payload)
+          ..['playerId'] = currentAssocId;
+        _handlePlayerAction(boundPayload);
         return currentAssocId;
 
       case MessageType.heartbeat:

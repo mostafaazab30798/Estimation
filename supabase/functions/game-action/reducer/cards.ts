@@ -81,13 +81,16 @@ export function resolveActingPlayerId(
   return actorUid;
 }
 
-/** Hand updates for owner-only persistence — skip bots / non-uuid ids. */
+/** Hand updates for owner-only persistence — skip synthetic bot_* / non-uuid ids.
+ *  Temporarily bot-controlled human seats (UUIDs with isBot=true) MUST still be
+ *  updated so a reconnecting human receives their post-bot-play hand.
+ */
 export function humanHandUpdates(
   players: Array<{ id: string; hand: Card[]; isBot?: boolean }>,
 ): Record<string, Card[]> {
   const updates: Record<string, Card[]> = {};
   for (const p of players) {
-    if (p.isBot || p.id.startsWith("bot_") || !isUuid(p.id)) continue;
+    if (p.id.startsWith("bot_") || !isUuid(p.id)) continue;
     updates[p.id] = p.hand.map((c) => ({ ...c }));
   }
   return updates;

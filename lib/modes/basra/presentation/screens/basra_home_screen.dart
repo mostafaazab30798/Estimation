@@ -185,7 +185,7 @@ class _BasraHomeScreenState extends State<BasraHomeScreen>
           fit: StackFit.expand,
           children: [
             const ModeHomeBackground(
-              wallpaperAsset: 'assets/wallpapers/w2.jpg',
+              wallpaperAsset: 'assets/wallpapers/w2.webp',
               primaryGlow: _gold,
               secondaryGlow: AppTheme.gold,
             ),
@@ -272,7 +272,7 @@ class _BasraHomeScreenState extends State<BasraHomeScreen>
       subtitle: 'اقتناص الأرض حتى 121 نقطة',
       emblem: ModeHomeArtEmblem.responsive(
         context,
-        asset: 'assets/basra.png',
+        asset: 'assets/basra.webp',
         accent: _gold,
         compact: compact,
         overflows: true,

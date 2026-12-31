@@ -129,6 +129,8 @@ class GameProvider extends ChangeNotifier {
   List<RoomPlayer> _roomPlayers = [];
   int _actionSeq = 0;
   int _receivedActionSeq = 0;
+  int _serverClockOffsetMs = 0;
+  int? _activeTurnDeadlineEpochMs;
   int _expectedOwnHandCount = -1;
   List<PlayingCard> _lastKnownPrivateHand = [];
   Future<void>? _pendingAuthorityStateApply;
@@ -140,6 +142,13 @@ class GameProvider extends ChangeNotifier {
 
   /// Lobby-only actions stay on the local host path — no Edge Function needed.
   static const _lobbyLocalHostActions = {ActionType.changeTheme};
+  static const _commutativeAuthorityActions = {
+    ActionType.confirmNoVoid,
+    ActionType.unready,
+    ActionType.approveRedeal,
+    ActionType.rejectRedeal,
+    ActionType.processBots,
+  };
 
   MatchmakingStatus _matchmakingStatus = MatchmakingStatus.idle;
   Timer? _matchmakingBotOfferTimer;
@@ -187,6 +196,9 @@ class GameProvider extends ChangeNotifier {
     _patchLobbyAvatars(newState);
     final oldState = _state;
     _state = newState;
+    if (_hasPlayableEstimationState) {
+      _stopMatchmakingSync();
+    }
     EstimationEventDispatcher.instance
         .dispatchStateTransition(oldState, newState);
     _checkAutoPlayCard();
@@ -197,30 +209,56 @@ class GameProvider extends ChangeNotifier {
   void _scheduleAuthorityTurnTimeout() {
     _authorityTimeoutTimer?.cancel();
     _authorityTimeoutTimer = null;
+    _activeTurnDeadlineEpochMs = null;
     if (!_usesServerAuthority() || _transport == ConnectionTransport.local) {
       return;
     }
-    final deadline = _state?.turnDeadlineEpochMs;
-    final phase = _state?.phase;
-    if (deadline == null ||
-        (phase != GamePhase.dashCall &&
-            phase != GamePhase.auction &&
-            phase != GamePhase.declarations &&
-            phase != GamePhase.trickTaking)) {
-      return;
+
+    int? deadline;
+    var mySeatIdx = 0;
+    var isActiveSeat = false;
+
+    if (isNinetyNine) {
+      final nn = nnProvider;
+      if (nn == null || nn.phase != NinetyNinePhase.playing) return;
+      deadline = nn.turnDeadlineEpochMs;
+      mySeatIdx = nn.players.indexWhere((p) => p.id == myPlayerId);
+      isActiveSeat = nn.isLocalPlayerTurn;
+    } else if (isBasra) {
+      final basra = _basraProvider;
+      if (basra == null || basra.phase != BasraPhase.playing) return;
+      deadline = basra.state?.turnDeadlineEpochMs;
+      mySeatIdx = basra.players.indexWhere((p) => p.id == myPlayerId);
+      isActiveSeat = basra.isLocalPlayerTurn;
+    } else {
+      final phase = _state?.phase;
+      if (phase != GamePhase.dashCall &&
+          phase != GamePhase.auction &&
+          phase != GamePhase.declarations &&
+          phase != GamePhase.trickTaking) {
+        return;
+      }
+      deadline = _state?.turnDeadlineEpochMs;
+      mySeatIdx = me?.seatIndex ?? 0;
+      isActiveSeat = isMyTurn;
     }
-    final waitMs = max(
-      0,
-      deadline - DateTime.now().millisecondsSinceEpoch + 150,
-    );
+
+    if (deadline == null) return;
+    _activeTurnDeadlineEpochMs = deadline;
+
+    final nowServerMs =
+        DateTime.now().millisecondsSinceEpoch + _serverClockOffsetMs;
+    final staggerMs =
+        isActiveSeat ? 180 : 350 + ((mySeatIdx >= 0 ? mySeatIdx : 1) * 650);
+    final waitMs = max(0, deadline - nowServerMs + staggerMs);
     _authorityTimeoutTimer = Timer(
       Duration(milliseconds: waitMs),
-      () => _submitAuthorityTimeout(deadline),
+      () => _submitAuthorityTimeout(deadline!),
     );
   }
 
   void _submitAuthorityTimeout(int expectedDeadline) {
-    if (_state?.turnDeadlineEpochMs != expectedDeadline) return;
+    if (_activeTurnDeadlineEpochMs != expectedDeadline) return;
     if (_serverActionInFlight) {
       _authorityTimeoutTimer = Timer(
         const Duration(milliseconds: 300),
@@ -252,6 +290,48 @@ class GameProvider extends ChangeNotifier {
           (optimistic.currentPlayerSeatIndex + 1) % optimistic.players.length;
     }
     _updateState(optimistic);
+  }
+
+  void _handleAuthoritativeEstimationBroadcast(
+    GameState state,
+    int? incomingSeq,
+  ) {
+    if (_usesServerAuthority() && incomingSeq != null) {
+      if (incomingSeq <= _receivedActionSeq) return;
+      _receivedActionSeq = incomingSeq;
+      if (incomingSeq > _actionSeq) {
+        _actionSeq = incomingSeq;
+      }
+    }
+    unawaited(_applyOnlineEstimationState(state));
+  }
+
+  void _handleAuthoritativeNnBroadcast(
+    NinetyNineGameState state,
+    int? incomingSeq,
+  ) {
+    if (_usesServerAuthority() && incomingSeq != null) {
+      if (incomingSeq <= _receivedActionSeq) return;
+      _receivedActionSeq = incomingSeq;
+      if (incomingSeq > _actionSeq) {
+        _actionSeq = incomingSeq;
+      }
+    }
+    unawaited(_applyOnlineNinetyNineState(state));
+  }
+
+  void _handleAuthoritativeBasraBroadcast(
+    BasraGameState state,
+    int? incomingSeq,
+  ) {
+    if (_usesServerAuthority() && incomingSeq != null) {
+      if (incomingSeq <= _receivedActionSeq) return;
+      _receivedActionSeq = incomingSeq;
+      if (incomingSeq > _actionSeq) {
+        _actionSeq = incomingSeq;
+      }
+    }
+    unawaited(_applyOnlineBasraState(state));
   }
 
   /// Host GameServer callback — under server authority in-game state comes from
@@ -330,6 +410,10 @@ class GameProvider extends ChangeNotifier {
     // RPC here added a complete network round trip to every online animation.
     _updateState(incoming);
 
+    if (privateHand != null && privateHand.length == expectedHandCount) {
+      return;
+    }
+
     try {
       final myHand = await _lobbyRepo.getMyHandCards(roomId, myPlayerId);
       final current = _state;
@@ -350,7 +434,10 @@ class GameProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _applyOnlineNinetyNineState(NinetyNineGameState incoming) async {
+  Future<void> _applyOnlineNinetyNineState(
+    NinetyNineGameState incoming, {
+    List<PlayingCard>? privateHand,
+  }) async {
     if (_transport == ConnectionTransport.local) {
       nnProvider?.syncState(incoming);
       return;
@@ -359,26 +446,59 @@ class GameProvider extends ChangeNotifier {
       nnProvider?.syncState(incoming);
       return;
     }
+    if ((_currentRoom?.status == GameRoomStatus.playing ||
+            (nnProvider != null &&
+                nnProvider!.phase != NinetyNinePhase.waiting)) &&
+        incoming.phase == NinetyNinePhase.waiting) {
+      debugPrint('[GameProvider] Ignored stale 99 waiting state during live game');
+      return;
+    }
     final roomId = _currentRoom?.id;
     if (roomId == null || myPlayerId.isEmpty) {
       nnProvider?.syncState(incoming);
+      _scheduleAuthorityTurnTimeout();
       return;
     }
+    final idx = incoming.players.indexWhere((p) => p.id == myPlayerId);
+    final expectedHandCount = idx >= 0 ? incoming.players[idx].hand.length : -1;
+    _expectedOwnHandCount = expectedHandCount;
+    if (privateHand != null && privateHand.length == expectedHandCount) {
+      _lastKnownPrivateHand = List.from(privateHand);
+    }
+    if (idx >= 0) {
+      incoming.players[idx] = incoming.players[idx].copyWith(
+        hand: _lastKnownPrivateHand.length == expectedHandCount
+            ? List.from(_lastKnownPrivateHand)
+            : const [],
+      );
+    }
+    nnProvider?.syncState(incoming);
+    _scheduleAuthorityTurnTimeout();
+
+    if (privateHand != null && privateHand.length == expectedHandCount) {
+      return;
+    }
+
     try {
       final myHand = await _lobbyRepo.getMyHandCards(roomId, myPlayerId);
-      if (myHand.isNotEmpty) {
-        final idx = incoming.players.indexWhere((p) => p.id == myPlayerId);
-        if (idx != -1) {
-          incoming.players[idx] = incoming.players[idx].copyWith(hand: myHand);
-        }
+      if (_expectedOwnHandCount >= 0 && myHand.length != _expectedOwnHandCount) {
+        return;
+      }
+      _lastKnownPrivateHand = List.from(myHand);
+      if (idx >= 0 && idx < incoming.players.length) {
+        incoming.players[idx] =
+            incoming.players[idx].copyWith(hand: List.from(myHand));
+        nnProvider?.syncState(incoming);
       }
     } catch (e) {
       debugPrint('[GameProvider] 99 hand merge failed: $e');
     }
-    nnProvider?.syncState(incoming);
   }
 
-  Future<void> _applyOnlineBasraState(BasraGameState incoming) async {
+  Future<void> _applyOnlineBasraState(
+    BasraGameState incoming, {
+    List<PlayingCard>? privateHand,
+  }) async {
     if (_transport == ConnectionTransport.local) {
       _basraProvider?.syncState(incoming);
       return;
@@ -387,23 +507,57 @@ class GameProvider extends ChangeNotifier {
       _basraProvider?.syncState(incoming);
       return;
     }
+    if ((_currentRoom?.status == GameRoomStatus.playing ||
+            (_basraProvider != null &&
+                _basraProvider!.phase != BasraPhase.waiting)) &&
+        incoming.phase == BasraPhase.waiting) {
+      debugPrint('[GameProvider] Ignored stale Basra waiting state during live game');
+      return;
+    }
     final roomId = _currentRoom?.id;
     if (roomId == null || myPlayerId.isEmpty) {
       _basraProvider?.syncState(incoming);
+      _scheduleAuthorityTurnTimeout();
       return;
     }
+    final idx = incoming.players.indexWhere((p) => p.id == myPlayerId);
+    final expectedHandCount = idx >= 0 ? incoming.players[idx].hand.length : -1;
+    _expectedOwnHandCount = expectedHandCount;
+    if (privateHand != null && privateHand.length == expectedHandCount) {
+      _lastKnownPrivateHand = List.from(privateHand);
+    }
+    if (idx >= 0) {
+      incoming.players[idx] = incoming.players[idx].copyWith(
+        hand: _lastKnownPrivateHand.length == expectedHandCount
+            ? List.from(_lastKnownPrivateHand)
+            : const [],
+      );
+    }
+    _basraProvider?.syncState(incoming);
+    _scheduleAuthorityTurnTimeout();
+
+    if (privateHand != null && privateHand.length == expectedHandCount) {
+      return;
+    }
+
     try {
       final myHand = await _lobbyRepo.getMyHandCards(roomId, myPlayerId);
-      if (myHand.isNotEmpty) {
-        final idx = incoming.players.indexWhere((p) => p.id == myPlayerId);
-        if (idx != -1) {
-          incoming.players[idx] = incoming.players[idx].copyWith(hand: myHand);
+      if (_expectedOwnHandCount >= 0 && myHand.length != _expectedOwnHandCount) {
+        return;
+      }
+      _lastKnownPrivateHand = List.from(myHand);
+      final current = _basraProvider?.state;
+      if (current != null) {
+        final curIdx = current.players.indexWhere((p) => p.id == myPlayerId);
+        if (curIdx >= 0) {
+          current.players[curIdx] =
+              current.players[curIdx].copyWith(hand: List.from(myHand));
+          _basraProvider?.syncState(current);
         }
       }
     } catch (e) {
       debugPrint('[GameProvider] Basra hand merge failed: $e');
     }
-    _basraProvider?.syncState(incoming);
   }
 
   void _checkAutoPlayCard() {
@@ -461,7 +615,15 @@ class GameProvider extends ChangeNotifier {
   bool get isTestMode => _isTestMode;
   bool get isTemporarilyAway => _isTemporarilyAway;
   bool get canResumeTemporarilyLeftGame =>
-      _isTemporarilyAway && _currentRoom != null && _state != null;
+      _isTemporarilyAway &&
+      _currentRoom != null &&
+      (_state != null ||
+          (isNinetyNine &&
+              nnProvider != null &&
+              nnProvider!.phase != NinetyNinePhase.waiting) ||
+          (isBasra &&
+              _basraProvider != null &&
+              _basraProvider!.phase != BasraPhase.waiting));
   int get expectedPlayers => _expectedPlayers;
   MatchmakingStatus get matchmakingStatus => _matchmakingStatus;
   bool get isMatchmaking => _currentRoom?.isMatchmaking == true;
@@ -472,6 +634,24 @@ class GameProvider extends ChangeNotifier {
   int get matchmakingHumanCount => _roomPlayers.length;
   int get matchmakingBotsToFill => _currentRoom?.botsToFill ?? 0;
   int? get lastPresentedBotOfferVersion => _lastPresentedBotOfferVersion;
+
+  /// A live Estimation route is only safe once the authoritative snapshot has
+  /// all seats and contains this installation's player. A non-lobby phase by
+  /// itself is insufficient: interrupted starts used to persist an empty or
+  /// partial roster and crash the table renderer during recovery.
+  bool get _hasPlayableEstimationState {
+    final state = _state;
+    final room = _currentRoom;
+    if (state == null || room == null || state.phase == GamePhase.lobby) {
+      return false;
+    }
+    final configuredRounds = room.totalRounds;
+    return state.players.length == room.maxPlayers &&
+        state.players.any((player) => player.id == myPlayerId) &&
+        (configuredRounds == null || state.totalRounds == configuredRounds);
+  }
+
+  bool get hasPlayableEstimationState => _hasPlayableEstimationState;
 
   bool claimBotOfferPresentation(int version) {
     if (_lastPresentedBotOfferVersion == version) return false;
@@ -545,9 +725,14 @@ class GameProvider extends ChangeNotifier {
   }) async {
     if (isNinetyNine) {
       await _applyOnlineNinetyNineState(
-          NinetyNineGameState.fromJson(publicState));
+        NinetyNineGameState.fromJson(publicState),
+        privateHand: privateHand,
+      );
     } else if (isBasra) {
-      await _applyOnlineBasraState(BasraGameState.fromJson(publicState));
+      await _applyOnlineBasraState(
+        BasraGameState.fromJson(publicState),
+        privateHand: privateHand,
+      );
     } else {
       await _applyOnlineEstimationState(
         GameState.fromJson(publicState),
@@ -588,32 +773,77 @@ class GameProvider extends ChangeNotifier {
     }));
   }
 
-  Future<void> _refreshFromRoomSnapshot() async {
-    final roomId = _currentRoom?.id;
-    if (roomId == null) return;
+  Future<void> _refreshFromRoomSnapshot({bool onlyIfNewer = false}) async {
+    final room = _currentRoom;
+    if (room == null) return;
     try {
-      final view = await _lobbyRepo.getMyGameState(roomId);
+      final view = await _lobbyRepo.getMyGameState(room.id);
       final rawState = view?['state'];
       if (rawState is Map) {
+        final snapshot = Map<String, dynamic>.from(rawState);
+        final snapshotSeq = (view?['actionSeq'] as num?)?.toInt();
+        if (snapshotSeq != null &&
+            (snapshotSeq < _receivedActionSeq ||
+                (onlyIfNewer && snapshotSeq <= _receivedActionSeq))) {
+          return;
+        }
+        final phase = snapshot['phase']?.toString();
+        final players = snapshot['players'];
+        final snapshotRounds = (snapshot['totalRounds'] as num?)?.toInt();
+        final configuredRounds = room.totalRounds;
+        final isLive = phase != null && phase != GamePhase.lobby.name;
+        final playerCount = players is List ? players.length : 0;
+        final hasSelf = players is List &&
+            players.any(
+              (raw) => raw is Map && raw['id']?.toString() == myPlayerId,
+            );
+        if (isLive &&
+            (players is! List ||
+                players.length != room.maxPlayers ||
+                !hasSelf ||
+                (configuredRounds != null &&
+                    snapshotRounds != configuredRounds))) {
+          debugPrint(
+            '[GameProvider] Ignored incomplete live room snapshot '
+            '(phase=$phase, players=$playerCount, rounds=$snapshotRounds)',
+          );
+          return;
+        }
         await _applyServerPublicState(
-          Map<String, dynamic>.from(rawState),
-          actionSeq: (view?['actionSeq'] as num?)?.toInt(),
+          snapshot,
+          actionSeq: snapshotSeq,
         );
+        if (snapshotSeq != null && snapshotSeq > _receivedActionSeq) {
+          _receivedActionSeq = snapshotSeq;
+        }
       }
     } catch (e) {
       debugPrint('[GameProvider] refreshFromRoomSnapshot failed: $e');
     }
   }
 
-  Future<void> _sendServerAction(
+  /// Durable fallback for missed Realtime messages. The heartbeat invokes this
+  /// while an online match is active so every device eventually converges on
+  /// the database-committed action sequence.
+  Future<void> refreshAuthoritativeState() async {
+    if (!GameActionService.useServerAuthority ||
+        _isTestMode ||
+        _status != ConnectionStatus.connected) {
+      return;
+    }
+    await _refreshFromRoomSnapshot(onlyIfNewer: true);
+  }
+
+  Future<bool> _sendServerAction(
     String action,
-    Map<String, dynamic> extra,
-  ) async {
+    Map<String, dynamic> extra, {
+    bool isCommutativeRetry = false,
+  }) async {
     final roomId = _currentRoom?.id;
     if (roomId == null) {
       debugPrint(
           '[GameProvider] Server action "$action" skipped: no current room');
-      return;
+      return false;
     }
 
     final isEphemeralAction = action == ActionType.sendReaction ||
@@ -621,7 +851,7 @@ class GameProvider extends ChangeNotifier {
 
     if (_serverActionInFlight && !isEphemeralAction) {
       debugPrint('[GameProvider] Ignored duplicate in-flight action "$action"');
-      return;
+      return false;
     }
 
     if (!isEphemeralAction) {
@@ -637,7 +867,7 @@ class GameProvider extends ChangeNotifier {
       final currentState = _state;
       final currentPlayer = me;
       if (rawCard is! Map || currentState == null || currentPlayer == null) {
-        return;
+        return false;
       }
       final selected = PlayingCard.fromJson(
         Map<String, dynamic>.from(rawCard),
@@ -646,7 +876,7 @@ class GameProvider extends ChangeNotifier {
         debugPrint(
           '[GameProvider] Dropped stale card selection after state sync',
         );
-        return;
+        return false;
       }
       _applyOptimisticCardPlay(selected);
     }
@@ -654,6 +884,7 @@ class GameProvider extends ChangeNotifier {
     if (!isEphemeralAction) {
       _serverActionInFlight = true;
     }
+    var shouldRetryCommutative = false;
     try {
       final result = await GameActionService.submit(
         roomId: roomId,
@@ -662,52 +893,95 @@ class GameProvider extends ChangeNotifier {
         expectedSeq: _actionSeq,
       );
 
+      final serverEpochMs = result.serverEpochMs;
+      if (serverEpochMs != null) {
+        _serverClockOffsetMs =
+            serverEpochMs - DateTime.now().millisecondsSinceEpoch;
+      }
+
       if (!result.ok) {
         debugPrint(
             '[GameProvider] Server action "$action" failed: ${result.error}');
-        if (result.error == 'SEQ_MISMATCH' || result.error == 'CARD_REJECTED') {
-          await _refreshFromRoomSnapshot();
+        if (result.error == 'TURN_NOT_EXPIRED') {
+          final deadline = _activeTurnDeadlineEpochMs;
+          if (deadline != null) {
+            _authorityTimeoutTimer?.cancel();
+            _authorityTimeoutTimer = Timer(
+              const Duration(milliseconds: 900),
+              () => _submitAuthorityTimeout(deadline),
+            );
+          }
+          return false;
         }
-        return;
-      }
-
-      if (action == ActionType.startGame) {
-        _server?.markServerAuthorityGameStarted();
-      }
-
-      final resultSeq = result.seq;
-      if (resultSeq != null && resultSeq > _receivedActionSeq) {
-        _receivedActionSeq = resultSeq;
-      }
-
-      if (result.ephemeral) {
-        final ephemeral = result.data['ephemeral'];
-        if (ephemeral is Map) {
-          final map = Map<String, dynamic>.from(ephemeral);
-          if (map['type'] == ActionType.sendReaction) {
-            handleIncomingReaction(map);
-          } else if (map['type'] == ActionType.triggerEarthquake) {
-            handleIncomingEarthquake(map);
+        if (result.error == 'SEQ_MISMATCH' ||
+            result.error == 'CARD_REJECTED' ||
+            result.error == 'NOT_YOUR_TURN' ||
+            result.error == 'WRONG_PHASE' ||
+            result.error == 'INVOKE_TIMEOUT' ||
+            result.error == 'INVOKE_FAILED') {
+          // A timeout can happen after the database commit. Pulling the
+          // authoritative snapshot makes phase actions (especially Dash Call)
+          // converge instead of leaving the whole table apparently frozen.
+          await _refreshFromRoomSnapshot();
+          if (result.error == 'SEQ_MISMATCH' &&
+              !isCommutativeRetry &&
+              _commutativeAuthorityActions.contains(action)) {
+            shouldRetryCommutative = true;
           }
         }
-        return;
+        if (!shouldRetryCommutative) {
+          return false;
+        }
       }
 
-      final publicState = result.publicState;
-      if (publicState != null) {
-        final privateHand =
-            result.privateHand?.map(PlayingCard.fromJson).toList();
-        await _applyServerPublicState(
-          publicState,
-          actionSeq: resultSeq,
-          privateHand: privateHand,
-        );
+      if (shouldRetryCommutative) {
+        // Handled after finally resets _serverActionInFlight.
+      } else {
+        if (action == ActionType.startGame) {
+          _server?.markServerAuthorityGameStarted();
+          _nnServer?.markServerAuthorityGameStarted();
+          _basraServer?.markServerAuthorityGameStarted();
+        }
+
+        final resultSeq = result.seq;
+        if (resultSeq != null && resultSeq > _receivedActionSeq) {
+          _receivedActionSeq = resultSeq;
+        }
+
+        if (result.ephemeral) {
+          final ephemeral = result.data['ephemeral'];
+          if (ephemeral is Map) {
+            final map = Map<String, dynamic>.from(ephemeral);
+            if (map['type'] == ActionType.sendReaction) {
+              handleIncomingReaction(map);
+            } else if (map['type'] == ActionType.triggerEarthquake) {
+              handleIncomingEarthquake(map);
+            }
+          }
+          return true;
+        }
+
+        final publicState = result.publicState;
+        if (publicState != null) {
+          final privateHand =
+              result.privateHand?.map(PlayingCard.fromJson).toList();
+          await _applyServerPublicState(
+            publicState,
+            actionSeq: resultSeq,
+            privateHand: privateHand,
+          );
+        }
+        return true;
       }
     } finally {
       if (!isEphemeralAction) {
         _serverActionInFlight = false;
       }
     }
+    if (shouldRetryCommutative) {
+      return _sendServerAction(action, extra, isCommutativeRetry: true);
+    }
+    return false;
   }
 
   void _configureServerAuthority(GameServer server) {
@@ -808,7 +1082,13 @@ class GameProvider extends ChangeNotifier {
   /// Used to distinguish transient mid-game network blips from fatal
   /// pre-game connection failures.
   bool get _isGameInProgress =>
-      _state != null && _state!.phase != GamePhase.lobby;
+      (_state != null && _state!.phase != GamePhase.lobby) ||
+      (isNinetyNine &&
+          nnProvider != null &&
+          nnProvider!.phase != NinetyNinePhase.waiting) ||
+      (isBasra &&
+          _basraProvider != null &&
+          _basraProvider!.phase != BasraPhase.waiting);
 
   void _listenToRoom(String roomId) {
     _roomSub?.cancel();
@@ -902,7 +1182,11 @@ class GameProvider extends ChangeNotifier {
       final previousHost = _currentRoom?.hostId;
       _currentRoom = room;
       _expectedPlayers = room.maxPlayers;
-      _queueAuthorityRoomSync(room);
+      if (!_hasPlayableEstimationState && room.gameState != null) {
+        await _syncFromRoomIfNewer(room, force: true);
+      } else {
+        _queueAuthorityRoomSync(room);
+      }
       _handleMatchmakingRoomUpdate(room, previousHost: previousHost);
       await _refreshRoomPlayers(roomId);
       notifyListeners();
@@ -918,7 +1202,14 @@ class GameProvider extends ChangeNotifier {
     if ((room?.isMatchmakingWaiting ?? false) && fromRealtime) {
       resolved = _filterActiveMatchmakingPlayers(players);
     }
-    final ordered = RoomPlayer.stableSeatOrder(resolved);
+    var ordered = RoomPlayer.stableSeatOrder(resolved);
+    if (room?.isMatchmaking == true && ordered.length > room!.maxPlayers) {
+      debugPrint(
+        '[Matchmaking] Ignoring overflow roster rows: '
+        '${ordered.length}/${room.maxPlayers}',
+      );
+      ordered = ordered.take(room.maxPlayers).toList();
+    }
     final previousIds = _roomPlayers.map((p) => p.playerId).toSet();
     final membershipChanged = !RoomPlayer.sameMembership(_roomPlayers, ordered);
     final presentationChanged =
@@ -952,13 +1243,15 @@ class GameProvider extends ChangeNotifier {
 
   void _startMatchmakingSyncIfNeeded() {
     final room = _currentRoom;
-    if (room == null || !room.isMatchmakingWaiting) {
+    if (room == null || !room.isMatchmaking || _hasPlayableEstimationState) {
       _stopMatchmakingSync();
       return;
     }
     _matchmakingSyncTimer ??= Timer.periodic(const Duration(seconds: 3), (_) {
       final activeRoom = _currentRoom;
-      if (activeRoom == null || !activeRoom.isMatchmakingWaiting) {
+      if (activeRoom == null ||
+          !activeRoom.isMatchmaking ||
+          _hasPlayableEstimationState) {
         _stopMatchmakingSync();
         return;
       }
@@ -982,7 +1275,10 @@ class GameProvider extends ChangeNotifier {
           : MatchmakingStatus.starting;
       _cancelMatchmakingBotOfferTimer();
       unawaited(_saveMatchmakingSessionIfNeeded(room));
-      _stopMatchmakingSync();
+      // Keep the durable room poll alive through the two-stage start. The
+      // usable snapshot may arrive after starting (or, on an older backend,
+      // after playing), and Realtime delivery is not guaranteed.
+      _startMatchmakingSyncIfNeeded();
       if (room.hostId == myPlayerId) {
         unawaited(_startApprovedMatchmakingGame());
       } else if (room.status == GameRoomStatus.playing && _state == null) {
@@ -1107,6 +1403,10 @@ class GameProvider extends ChangeNotifier {
         return;
       }
       final room = await _matchmakingRepo.getRoom(result.roomId);
+      if (room.totalRounds != totalRounds) {
+        await _matchmakingRepo.leaveMatchmaking(room.id);
+        throw StateError('MATCHMAKING_MODE_MISMATCH');
+      }
       _currentRoom = room;
       _role = result.isHost ? ConnectionRole.host : ConnectionRole.client;
       await _refreshRoomPlayers(room.id);
@@ -1145,6 +1445,7 @@ class GameProvider extends ChangeNotifier {
     final photo = await ProfileService.getProfilePhoto();
     _server = GameServer(
       onStateUpdate: _onEstimationHostState,
+      onAuthorityBroadcastState: _handleAuthoritativeEstimationBroadcast,
       onReaction: handleIncomingReaction,
       onEarthquake: handleIncomingEarthquake,
     );
@@ -1157,6 +1458,7 @@ class GameProvider extends ChangeNotifier {
     final photo = await ProfileService.getProfilePhoto();
     _client = GameClient(
       onStateUpdate: (state) => unawaited(_applyOnlineEstimationState(state)),
+      onAuthoritativeStateUpdate: _handleAuthoritativeEstimationBroadcast,
       onError: (error) => debugPrint('[Matchmaking] Client: $error'),
       onReaction: handleIncomingReaction,
       onEarthquake: handleIncomingEarthquake,
@@ -1250,7 +1552,10 @@ class GameProvider extends ChangeNotifier {
           playerName: _myName,
           isHost: true);
       debugPrint('[Matchmaking] Start approved with $bots bots');
-      _sendAction(ActionType.startGame);
+      final started = await _sendServerAction(ActionType.startGame, const {});
+      if (!started) {
+        throw StateError('Authoritative startGame was not committed');
+      }
     } catch (error, stackTrace) {
       debugPrint('[Matchmaking] Approved start failed: $error\n$stackTrace');
       _matchmakingStartInProgress = false;
@@ -1544,6 +1849,7 @@ class GameProvider extends ChangeNotifier {
       if (gameType == 'ninety_nine') {
         _nnServer = NinetyNineGameServer(
           onStateUpdate: (state) => _onNnHostState(state),
+          onAuthorityBroadcastState: _handleAuthoritativeNnBroadcast,
           onReaction: handleIncomingReaction,
         );
         _configureNnServerAuthority(_nnServer!);
@@ -1553,6 +1859,7 @@ class GameProvider extends ChangeNotifier {
       } else if (gameType == 'basra') {
         _basraServer = BasraGameServer(
           onStateUpdate: (state) => _onBasraHostState(state),
+          onAuthorityBroadcastState: _handleAuthoritativeBasraBroadcast,
           onReaction: handleIncomingReaction,
         );
         _configureBasraServerAuthority(_basraServer!);
@@ -1562,6 +1869,7 @@ class GameProvider extends ChangeNotifier {
       } else {
         _server = GameServer(
           onStateUpdate: _onEstimationHostState,
+          onAuthorityBroadcastState: _handleAuthoritativeEstimationBroadcast,
           onReaction: handleIncomingReaction,
           onEarthquake: handleIncomingEarthquake,
         );
@@ -1769,6 +2077,7 @@ class GameProvider extends ChangeNotifier {
           onError: (err) => _setError(err),
           onStateUpdate: (state) =>
               unawaited(_applyOnlineNinetyNineState(state)),
+          onAuthoritativeStateUpdate: _handleAuthoritativeNnBroadcast,
           onReaction: handleIncomingReaction,
         );
         await _nnClient!.connect(room.id, myPlayerId, name, myPhoto);
@@ -1776,6 +2085,7 @@ class GameProvider extends ChangeNotifier {
         _basraClient = BasraGameClient(
           onError: (err) => _setError(err),
           onStateUpdate: (state) => unawaited(_applyOnlineBasraState(state)),
+          onAuthoritativeStateUpdate: _handleAuthoritativeBasraBroadcast,
           onReaction: handleIncomingReaction,
         );
         await _basraClient!.connect(room.id, myPlayerId, name, myPhoto);
@@ -1783,6 +2093,7 @@ class GameProvider extends ChangeNotifier {
         _client = GameClient(
           onStateUpdate: (state) =>
               unawaited(_applyOnlineEstimationState(state)),
+          onAuthoritativeStateUpdate: _handleAuthoritativeEstimationBroadcast,
           onError: (err) => _setError(err),
           onReaction: handleIncomingReaction,
           onEarthquake: handleIncomingEarthquake,
@@ -2035,7 +2346,7 @@ class GameProvider extends ChangeNotifier {
   void requestStateSync() => _sendAction(ActionType.requestStateSync);
 
   Future<void> advanceServerBotsAfterTakeover() async {
-    if (!_usesServerAuthority() || isNinetyNine || isBasra) return;
+    if (!_usesServerAuthority()) return;
     for (var attempt = 0; attempt < 12 && _serverActionInFlight; attempt++) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
@@ -2122,6 +2433,11 @@ class GameProvider extends ChangeNotifier {
 
   void handleIncomingReaction(Map<String, dynamic> data) {
     try {
+      if (isNinetyNine) {
+        _nnProvider?.handleIncomingReaction(data);
+      } else if (isBasra) {
+        _basraProvider?.handleIncomingReaction(data);
+      }
       final reaction = GameReaction.fromJson(data);
       _activeReactions[reaction.playerId] = reaction;
       _reactionTimers[reaction.playerId]?.cancel();
@@ -2279,6 +2595,8 @@ class GameProvider extends ChangeNotifier {
     _roomPlayers = [];
     _actionSeq = 0;
     _receivedActionSeq = 0;
+    _serverClockOffsetMs = 0;
+    _activeTurnDeadlineEpochMs = null;
     _expectedOwnHandCount = -1;
     _lastKnownPrivateHand = [];
     _pendingAuthorityStateApply = null;
@@ -2350,8 +2668,9 @@ class GameProvider extends ChangeNotifier {
   /// isHost flag after a host-promotion event.
   SessionStorageService get sessionService => _sessionService;
 
-  /// Leave the game screen without forfeiting the active online seat.
-  /// The session and room membership remain available for recovery.
+  /// Leave the game screen while retaining the recovery window if other
+  /// humans remain. The backend terminates the room once everyone explicitly
+  /// leaves, releasing all players immediately.
   Future<void> temporarilyLeaveOngoingGame() async {
     final room = _currentRoom;
     if (room == null || room.status != GameRoomStatus.playing || isLocal) {
@@ -2371,7 +2690,10 @@ class GameProvider extends ChangeNotifier {
     try {
       // Complete the ownership handoff before the home screen refreshes. This
       // makes the five-minute recovery state appear on both phones at once.
-      await _lobbyRepo.markOffline(room.id);
+      final leaveResult = await _lobbyRepo.leaveActiveGame(room.id);
+      if (leaveResult.roomTerminated) {
+        await _sessionService.clearSession();
+      }
     } catch (error) {
       debugPrint('[Reconnection] Could not mark temporary departure: $error');
     }
@@ -2380,6 +2702,10 @@ class GameProvider extends ChangeNotifier {
     } else {
       _client?.disconnect(myPlayerId);
       _client = null;
+      await _nnClient?.disconnect();
+      _nnClient = null;
+      await _basraClient?.disconnect();
+      _basraClient = null;
     }
     _status = ConnectionStatus.idle;
     notifyListeners();
@@ -2405,6 +2731,10 @@ class GameProvider extends ChangeNotifier {
     } else {
       _client?.disconnect(myPlayerId);
       _client = null;
+      await _nnClient?.disconnect();
+      _nnClient = null;
+      await _basraClient?.disconnect();
+      _basraClient = null;
     }
     _status = ConnectionStatus.idle;
     _errorMessage = 'تم فتح المباراة على جهاز آخر بهذا الحساب.';
@@ -2413,7 +2743,7 @@ class GameProvider extends ChangeNotifier {
 
   Future<bool> resumeTemporarilyLeftGame(ActiveRoomSession session) async {
     if (!canResumeTemporarilyLeftGame) return false;
-    if (isHost && _server != null) {
+    if (isHost && _server != null && !_usesServerAuthority()) {
       _server!.reclaimHostSeat();
       await _lobbyRepo.pingHeartbeat(session.roomId);
       _listenToRoom(session.roomId);
@@ -2423,7 +2753,10 @@ class GameProvider extends ChangeNotifier {
       return true;
     }
     restoreIdentity(playerId: session.playerId, playerName: session.playerName);
-    final success = await rehydrateGameState(session.roomId);
+    final success = await rehydrateGameState(
+      session.roomId,
+      restoredRole: isHost ? ConnectionRole.host : ConnectionRole.client,
+    );
     if (success) _isTemporarilyAway = false;
     return success;
   }
@@ -2449,11 +2782,16 @@ class GameProvider extends ChangeNotifier {
   ///
   /// Returns true on success; false if the snapshot is missing or any
   /// network step fails.
-  Future<bool> rehydrateGameState(String roomId) async {
+  Future<bool> rehydrateGameState(
+    String roomId, {
+    ConnectionRole restoredRole = ConnectionRole.client,
+  }) async {
     try {
       debugPrint('[Provider] Rehydrating state for room $roomId…');
 
-      // 1. Atomically fetch the public table plus only this device's real hand.
+      // 1. Fetch room metadata, then atomically fetch the public table plus
+      // only this device's real hand.
+      _currentRoom = await _lobbyRepo.getRoom(roomId);
       final view = await _lobbyRepo.getMyGameState(roomId);
       final rawSnapshot = view?['state'];
       if (rawSnapshot is! Map) {
@@ -2461,37 +2799,121 @@ class GameProvider extends ChangeNotifier {
         return false;
       }
 
-      _state = GameState.fromJson(Map<String, dynamic>.from(rawSnapshot));
+      final snapshotMap = Map<String, dynamic>.from(rawSnapshot);
+      final gameType = _currentRoom!.gameType;
       _actionSeq = (view?['actionSeq'] as num?)?.toInt() ?? _actionSeq;
       _receivedActionSeq = _actionSeq;
-      final ownIndex = _state!.players.indexWhere((p) => p.id == myPlayerId);
-      if (ownIndex >= 0) {
-        GameEngine.autoSort(_state!.players[ownIndex].hand);
-        _lastKnownPrivateHand = List.from(_state!.players[ownIndex].hand);
-        _expectedOwnHandCount = _lastKnownPrivateHand.length;
-      }
 
-      // 2. Clean up any stale client connection.
-      _client?.disconnect(myPlayerId);
-
-      // 3. Re-subscribe to the Realtime broadcast channel.
-      _client = GameClient(
-        onStateUpdate: (state) => unawaited(_applyOnlineEstimationState(state)),
-        onError: (err) => _setError(err),
-      );
       final myPhoto = await ProfileService.getProfilePhoto();
-      await _client!.connect(roomId, myPlayerId, myName, myPhoto);
+
+      if (gameType == 'ninety_nine') {
+        final restoredNn = NinetyNineGameState.fromJson(snapshotMap);
+        final ownIdx =
+            restoredNn.players.indexWhere((p) => p.id == myPlayerId);
+        if (restoredNn.phase != NinetyNinePhase.waiting && ownIdx < 0) {
+          _currentRoom = null;
+          return false;
+        }
+        if (ownIdx >= 0) {
+          _lastKnownPrivateHand = List.from(restoredNn.players[ownIdx].hand);
+          _expectedOwnHandCount = _lastKnownPrivateHand.length;
+        }
+        await _nnClient?.disconnect();
+        await _nnServer?.stop();
+        _nnServer = null;
+        _nnClient = NinetyNineGameClient(
+          onError: (err) => _setError(err),
+          onStateUpdate: (state) =>
+              unawaited(_applyOnlineNinetyNineState(state)),
+          onAuthoritativeStateUpdate: _handleAuthoritativeNnBroadcast,
+          onReaction: handleIncomingReaction,
+        );
+        nnProvider?.setPlayerId(myPlayerId);
+        nnProvider?.setClient(_nnClient);
+        nnProvider?.syncState(restoredNn);
+        await _nnClient!.connect(roomId, myPlayerId, myName, myPhoto);
+      } else if (gameType == 'basra') {
+        final restoredBasra = BasraGameState.fromJson(snapshotMap);
+        final ownIdx =
+            restoredBasra.players.indexWhere((p) => p.id == myPlayerId);
+        if (restoredBasra.phase != BasraPhase.waiting && ownIdx < 0) {
+          _currentRoom = null;
+          return false;
+        }
+        if (ownIdx >= 0) {
+          _lastKnownPrivateHand =
+              List.from(restoredBasra.players[ownIdx].hand);
+          _expectedOwnHandCount = _lastKnownPrivateHand.length;
+        }
+        await _basraClient?.disconnect();
+        await _basraServer?.stop();
+        _basraServer = null;
+        _basraClient = BasraGameClient(
+          onError: (err) => _setError(err),
+          onStateUpdate: (state) => unawaited(_applyOnlineBasraState(state)),
+          onAuthoritativeStateUpdate: _handleAuthoritativeBasraBroadcast,
+          onReaction: handleIncomingReaction,
+        );
+        _basraProvider?.setPlayerId(myPlayerId);
+        _basraProvider?.setClient(_basraClient);
+        _basraProvider?.syncState(restoredBasra);
+        await _basraClient!.connect(roomId, myPlayerId, myName, myPhoto);
+      } else {
+        final restored = GameState.fromJson(snapshotMap);
+        final expectedPlayers = _currentRoom!.maxPlayers;
+        final expectedRounds = _currentRoom!.totalRounds;
+        final restoredPlayerCount = restored.players.length;
+        final selfPresent =
+            restored.players.any((player) => player.id == myPlayerId);
+        final restoredRounds = restored.totalRounds;
+        if (restored.phase != GamePhase.lobby &&
+            (restoredPlayerCount != expectedPlayers ||
+                !selfPresent ||
+                (expectedRounds != null && restoredRounds != expectedRounds))) {
+          debugPrint(
+            '[Provider] Refusing incomplete live snapshot: '
+            'players=$restoredPlayerCount/$expectedPlayers, '
+            'selfPresent=$selfPresent, '
+            'rounds=$restoredRounds/$expectedRounds',
+          );
+          _state = null;
+          _currentRoom = null;
+          return false;
+        }
+        _state = restored;
+        final ownIndex = _state!.players.indexWhere((p) => p.id == myPlayerId);
+        if (ownIndex >= 0) {
+          GameEngine.autoSort(_state!.players[ownIndex].hand);
+          _lastKnownPrivateHand = List.from(_state!.players[ownIndex].hand);
+          _expectedOwnHandCount = _lastKnownPrivateHand.length;
+        }
+
+        // Clean up any stale client/server connection.
+        _client?.disconnect(myPlayerId);
+        await _server?.stop();
+        _server = null;
+
+        // Re-subscribe to the Realtime broadcast channel.
+        _client = GameClient(
+          onStateUpdate: (state) =>
+              unawaited(_applyOnlineEstimationState(state)),
+          onAuthoritativeStateUpdate: _handleAuthoritativeEstimationBroadcast,
+          onError: (err) => _setError(err),
+          onReaction: handleIncomingReaction,
+          onEarthquake: handleIncomingEarthquake,
+        );
+        await _client!.connect(roomId, myPlayerId, myName, myPhoto);
+      }
 
       // 4. Re-subscribe to Supabase room stream.
       _listenToRoom(roomId);
-      _currentRoom = await _lobbyRepo.getRoom(roomId);
 
-      _role = ConnectionRole.client;
+      _role = restoredRole;
       _status = ConnectionStatus.connected;
+      _scheduleAuthorityTurnTimeout();
       notifyListeners();
 
-      debugPrint(
-          '[Provider] Rehydration complete — phase: ${_state!.phase.name}');
+      debugPrint('[Provider] Rehydration complete ($gameType)');
       return true;
     } catch (e) {
       debugPrint('[Provider] rehydrateGameState failed: $e');
@@ -2504,9 +2926,19 @@ class GameProvider extends ChangeNotifier {
   /// Called when the ReconnectionManager determines this client has been
   /// promoted to host (the previous host exceeded the grace window).
   ///
-  /// Loads the persisted GameState, starts a [GameServer] with that state,
-  /// and takes over broadcasting to all remaining clients.
+  /// Under server authority, no client ever reads other players' private hands;
+  /// we rehydrate only our own view with [ConnectionRole.host].
   Future<bool> becomeHost(ActiveRoomSession session) async {
+    if (GameActionService.useServerAuthority && !_isTestMode) {
+      restoreIdentity(
+        playerId: session.playerId,
+        playerName: session.playerName,
+      );
+      return rehydrateGameState(
+        session.roomId,
+        restoredRole: ConnectionRole.host,
+      );
+    }
     try {
       debugPrint('[Provider] Taking over as host for room ${session.roomId}…');
 

@@ -10,15 +10,47 @@ class AudioService {
   AudioService._();
   static final AudioService instance = AudioService._();
 
-  AudioPlayer? _cardPlayer;
+  final List<AudioPlayer> _cardPool = [];
+  int _cardPoolIndex = 0;
+  final List<Timer> _hapticTimers = [];
+  final Map<String, double> _appliedVolumes = {};
+  int _lastCardPlayEpochMs = 0;
+  AudioPlayer? get _cardPlayer =>
+      _cardPool.isEmpty ? null : _cardPool[_cardPoolIndex++ % _cardPool.length];
   AudioPlayer? _collectPlayer;
   AudioPlayer? _winPlayer;
   AudioPlayer? _defeatPlayer;
   AudioPlayer? _riskPlayer;
   bool _initialized = false;
+  Future<void>? _initFuture;
+
+  Future<AudioPlayer> _createSfxPlayer({
+    required String assetPath,
+    required double volume,
+    required PlayerMode mode,
+  }) async {
+    final player = AudioPlayer();
+    // Critical: disable AudioPlayer's default 120Hz FramePositionUpdater!
+    // SoundPoolPlayer never emits onComplete, so leaving FramePositionUpdater
+    // enabled floods DartMessenger with getCurrentPosition every VSync frame.
+    player.positionUpdater = null;
+    await player.setPlayerMode(mode);
+    await player.setReleaseMode(ReleaseMode.stop);
+    await player.setVolume(volume);
+    _appliedVolumes[player.playerId] = volume;
+    await player.setSource(AssetSource(assetPath));
+    return player;
+  }
 
   /// Initializes audio players and pre-loads sound assets for low latency playback.
-  Future<void> initialize() async {
+  Future<void> initialize() {
+    if (_initialized) return Future.value();
+    return _initFuture ??= _doInitialize().whenComplete(() {
+      _initFuture = null;
+    });
+  }
+
+  Future<void> _doInitialize() async {
     if (_initialized) return;
     try {
       if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) {
@@ -26,32 +58,50 @@ class AudioService {
       }
       await SettingsService.instance.initialize();
 
-      _cardPlayer = AudioPlayer();
-      _collectPlayer = AudioPlayer();
-      _winPlayer = AudioPlayer();
-      _defeatPlayer = AudioPlayer();
-      _riskPlayer = AudioPlayer();
-
-      // Configure player modes for low latency sound effects if available
-      await _cardPlayer?.setPlayerMode(PlayerMode.lowLatency);
-      await _collectPlayer?.setPlayerMode(PlayerMode.lowLatency);
-      await _winPlayer?.setPlayerMode(PlayerMode.lowLatency);
-      await _defeatPlayer?.setPlayerMode(PlayerMode.lowLatency);
-      await _riskPlayer?.setPlayerMode(PlayerMode.lowLatency);
+      // Prevent SFX players from stealing Android AudioFocus from each other.
+      await AudioPlayer.global.setAudioContext(
+        AudioContext(
+          android: const AudioContextAndroid(
+            contentType: AndroidContentType.sonification,
+            usageType: AndroidUsageType.game,
+            audioFocus: AndroidAudioFocus.none,
+          ),
+          iOS: AudioContextIOS(
+            category: AVAudioSessionCategory.ambient,
+          ),
+        ),
+      );
 
       final vol = SettingsService.instance.sfxVolume;
-      await _cardPlayer?.setVolume(0.6 * vol);
-      await _collectPlayer?.setVolume(0.8 * vol);
-      await _winPlayer?.setVolume(0.9 * vol);
-      await _defeatPlayer?.setVolume(0.8 * vol);
-      await _riskPlayer?.setVolume(0.9 * vol);
-
-      // Pre-set audio sources for pre-caching
-      await _cardPlayer?.setSource(AssetSource('audio/card_play.mp3'));
-      await _collectPlayer?.setSource(AssetSource('audio/collect_cards.mp3'));
-      await _winPlayer?.setSource(AssetSource('audio/win.mp3'));
-      await _defeatPlayer?.setSource(AssetSource('audio/defeat.mp3'));
-      await _riskPlayer?.setSource(AssetSource('audio/risk-win.mp3'));
+      for (var i = 0; i < 3; i++) {
+        _cardPool.add(
+          await _createSfxPlayer(
+            assetPath: 'audio/card_play.mp3',
+            volume: 0.6 * vol,
+            mode: PlayerMode.lowLatency,
+          ),
+        );
+      }
+      _collectPlayer = await _createSfxPlayer(
+        assetPath: 'audio/collect_cards.mp3',
+        volume: 0.8 * vol,
+        mode: PlayerMode.lowLatency,
+      );
+      _winPlayer = await _createSfxPlayer(
+        assetPath: 'audio/win.mp3',
+        volume: 0.9 * vol,
+        mode: PlayerMode.mediaPlayer,
+      );
+      _defeatPlayer = await _createSfxPlayer(
+        assetPath: 'audio/defeat.mp3',
+        volume: 0.8 * vol,
+        mode: PlayerMode.mediaPlayer,
+      );
+      _riskPlayer = await _createSfxPlayer(
+        assetPath: 'audio/risk-win.mp3',
+        volume: 0.9 * vol,
+        mode: PlayerMode.mediaPlayer,
+      );
 
       _initialized = true;
     } catch (e) {
@@ -71,7 +121,7 @@ class AudioService {
     } catch (_) {}
   }
 
-  Future<void> _safePlay(AudioPlayer? player, Source source, double volume, {PlayerMode mode = PlayerMode.mediaPlayer}) async {
+  Future<void> _playPreloaded(AudioPlayer? player, double volume) async {
     if (player == null) return;
     try {
       if (!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST')) {
@@ -79,23 +129,33 @@ class AudioService {
       }
     } catch (_) {}
     try {
-      await player.stop().timeout(const Duration(milliseconds: 80), onTimeout: () {});
-      await player.play(source, volume: volume, mode: mode).timeout(const Duration(milliseconds: 80), onTimeout: () {});
+      final clamped = volume.clamp(0.0, 1.0);
+      final prevVol = _appliedVolumes[player.playerId];
+      if (prevVol == null || (prevVol - clamped).abs() > 0.01) {
+        _appliedVolumes[player.playerId] = clamped;
+        await player.setVolume(clamped);
+      }
+      if (player.state == PlayerState.playing) {
+        await player.stop();
+      }
+      await player.resume();
     } catch (e) {
-      debugPrint('AudioService safePlay error: $e');
+      debugPrint('AudioService play error: $e');
     }
   }
 
   /// Plays card swipe sound effect with low latency.
   Future<void> playCard() async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastCardPlayEpochMs < 35) return;
+    _lastCardPlayEpochMs = now;
+
     _triggerHaptic(HapticFeedback.selectionClick);
 
     if (!SettingsService.instance.sfxEnabled) return;
-    await _safePlay(
+    await _playPreloaded(
       _cardPlayer,
-      AssetSource('audio/card_play.mp3'),
       0.7 * SettingsService.instance.sfxVolume,
-      mode: PlayerMode.lowLatency,
     );
   }
 
@@ -104,11 +164,9 @@ class AudioService {
     _triggerHaptic(HapticFeedback.lightImpact);
 
     if (!SettingsService.instance.sfxEnabled) return;
-    await _safePlay(
+    await _playPreloaded(
       _collectPlayer,
-      AssetSource('audio/collect_cards.mp3'),
       0.8 * SettingsService.instance.sfxVolume,
-      mode: PlayerMode.lowLatency,
     );
   }
 
@@ -117,9 +175,8 @@ class AudioService {
     _triggerHaptic(HapticFeedback.heavyImpact);
 
     if (!SettingsService.instance.sfxEnabled) return;
-    await _safePlay(
+    await _playPreloaded(
       _winPlayer,
-      AssetSource('audio/win.mp3'),
       0.9 * SettingsService.instance.sfxVolume,
     );
   }
@@ -129,9 +186,8 @@ class AudioService {
     _triggerHaptic(HapticFeedback.vibrate);
 
     if (!SettingsService.instance.sfxEnabled) return;
-    await _safePlay(
+    await _playPreloaded(
       _defeatPlayer,
-      AssetSource('audio/defeat.mp3'),
       0.8 * SettingsService.instance.sfxVolume,
     );
   }
@@ -141,9 +197,8 @@ class AudioService {
     _triggerHaptic(HapticFeedback.heavyImpact);
 
     if (!SettingsService.instance.sfxEnabled) return;
-    await _safePlay(
+    await _playPreloaded(
       _riskPlayer,
-      AssetSource('audio/risk-win.mp3'),
       0.9 * SettingsService.instance.sfxVolume,
     );
   }
@@ -160,30 +215,36 @@ class AudioService {
     _triggerHaptic(HapticFeedback.vibrate);
 
     // Secondary rumble pulses for real shockwave feel
-    Future.delayed(const Duration(milliseconds: 140), () {
-      _triggerHaptic(HapticFeedback.heavyImpact);
-    });
-    Future.delayed(const Duration(milliseconds: 320), () {
-      _triggerHaptic(HapticFeedback.vibrate);
-    });
+    _hapticTimers
+      ..add(Timer(const Duration(milliseconds: 140), () {
+        _triggerHaptic(HapticFeedback.heavyImpact);
+      }))
+      ..add(Timer(const Duration(milliseconds: 320), () {
+        _triggerHaptic(HapticFeedback.vibrate);
+      }));
 
     if (!SettingsService.instance.sfxEnabled) return;
-    await _safePlay(
+    await _playPreloaded(
       _cardPlayer,
-      AssetSource('audio/card_play.mp3'),
       0.8 * SettingsService.instance.sfxVolume,
-      mode: PlayerMode.lowLatency,
     );
   }
 
   /// Cleanly disposes audio players.
   void dispose() {
-    _cardPlayer?.dispose();
+    for (final t in _hapticTimers) {
+      t.cancel();
+    }
+    _hapticTimers.clear();
+    for (final p in _cardPool) {
+      p.dispose();
+    }
+    _cardPool.clear();
+    _appliedVolumes.clear();
     _collectPlayer?.dispose();
     _winPlayer?.dispose();
     _defeatPlayer?.dispose();
     _riskPlayer?.dispose();
-    _cardPlayer = null;
     _collectPlayer = null;
     _winPlayer = null;
     _defeatPlayer = null;

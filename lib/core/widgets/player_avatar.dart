@@ -38,7 +38,7 @@ class PlayerAvatar extends StatelessWidget {
             height: size,
             fit: BoxFit.cover,
             errorBuilder: (context, error, stackTrace) {
-              return _buildFallbackAvatar();
+              return _buildFallbackAvatar(context);
             },
             loadingBuilder: (context, child, loadingProgress) {
               if (loadingProgress == null) return child;
@@ -94,10 +94,10 @@ class PlayerAvatar extends StatelessWidget {
       }
     }
 
-    return _buildFallbackAvatar();
+    return _buildFallbackAvatar(context);
   }
 
-  Widget _buildFallbackAvatar() {
+  Widget _buildFallbackAvatar(BuildContext context) {
     final avatar = ProfileService.presetAvatars.firstWhere(
       (a) => a.id == photoData,
       orElse: () => ProfileService.presetAvatars.first,
@@ -117,6 +117,9 @@ class PlayerAvatar extends StatelessWidget {
           avatar.assetPath,
           width: size,
           height: size,
+          cacheWidth: (size * MediaQuery.devicePixelRatioOf(context))
+              .round()
+              .clamp(48, 512),
           fit: BoxFit.cover,
           filterQuality: FilterQuality.high,
           errorBuilder: (context, error, stackTrace) {
